@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestEnv } from '../sdk/testing';
 import financas from '../src/index';
-import { dividir, lerValor, Livro, porData, proximaData, saldoAtual, somarMeses, VAZIO } from '../src/livro';
+import { agruparHistorico, dividir, lerValor, Livro, porData, proximaData, resumoDoMes, saldoAtual, somarMeses, VAZIO } from '../src/livro';
 
 describe('controle financeiro', () => {
   beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 30), toFake: ['Date'] }));
@@ -93,6 +93,75 @@ describe('controle financeiro', () => {
       [2, '2027-02-10'], [5, '2027-01-10'], [1, '2027-01-10'], [6, '2026-12-31'],
       [4, '2026-12-05'], [3, '2026-11-05'], [7, null],
     ]);
+  });
+
+  it('edita uma transação sem mexer nas outras', async () => {
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    const t = { tipo: 'saida', centavos: 300, data: '2026-12-01', descricao: 'Pao' } as const;
+    await livro.registrar(t);
+    await livro.registrar(t);
+    await livro.editar(1, { tipo: 'entrada', centavos: 500, data: '2026-12-02', descricao: 'Pão' });
+    await livro.editar(99, t); // não existe mais: nada muda
+    expect(livro.atual().transacoes).toEqual([
+      { id: 1, tipo: 'entrada', centavos: 500, data: '2026-12-02', descricao: 'Pão' },
+      { ...t, id: 2 },
+    ]);
+    await livro.editar(2, { ...t, data: null });
+    expect(livro.atual().transacoes[1].data).toBe('2026-12-31');
+  });
+
+  it('mantém sem data uma transação antiga editada sem informar a data', async () => {
+    const { storage } = await createTestEnv().activate(financas);
+    const antiga = { id: 1, tipo: 'saida', centavos: 100, data: null, descricao: null } as const;
+    await storage.set('dados', { v: 1, valorInicial: 0, transacoes: [antiga] });
+    const livro = await Livro.abrir(storage);
+    await livro.editar(1, { ...antiga, centavos: 200 });
+    expect(livro.atual().transacoes[0]).toMatchObject({ centavos: 200, data: null });
+  });
+
+  it('ao editar uma parcela, muda valor e data só nela e o resto em todas', async () => {
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    await livro.registrar({ tipo: 'saida', centavos: 9000, data: '2026-12-10', descricao: 'Tenis' }, 3);
+    await livro.registrar({ tipo: 'saida', centavos: 200, data: '2026-12-10', descricao: 'Outra' }, 2);
+    await livro.editar(2, { tipo: 'saida', centavos: 2500, data: '2027-01-15', descricao: 'Tênis' });
+    const { transacoes } = livro.atual();
+    expect(transacoes.slice(0, 3).map((t) => [t.descricao, t.centavos, t.data, t.parcela?.centavosTotal])).toEqual([
+      ['Tênis', 3000, '2026-12-10', 8500], ['Tênis', 2500, '2027-01-15', 8500], ['Tênis', 3000, '2027-02-10', 8500],
+    ]);
+    expect(transacoes[3]).toMatchObject({ descricao: 'Outra', parcela: { centavosTotal: 200 } });
+  });
+
+  it('edita a repetição só daqui para a frente', async () => {
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    const lancadas = () => livro.atual().transacoes.map((t) => [t.data, t.centavos]);
+    await livro.registrarMensal({ tipo: 'entrada', centavos: 100, data: '2027-01-31', descricao: null }, '2027-01-31');
+    await livro.editarRecorrencia(1, { tipo: 'entrada', centavos: 200, data: null, descricao: 'Salário' }, '2027-02-01');
+    expect(lancadas()).toEqual([['2027-01-31', 100]]);
+
+    // Sem mudar a data, o dia 31 volta depois de fevereiro.
+    await livro.lancarRecorrencias('2027-03-31');
+    expect(lancadas()).toEqual([['2027-01-31', 100], ['2027-02-28', 200], ['2027-03-31', 200]]);
+
+    await livro.editarRecorrencia(1, { tipo: 'entrada', centavos: 300, data: '2027-04-05', descricao: 'Salário' }, '2027-04-01');
+    expect(livro.atual().transacoes).toHaveLength(3);
+    await livro.lancarRecorrencias('2027-05-05');
+    expect(lancadas().slice(3)).toEqual([['2027-04-05', 300], ['2027-05-05', 300]]);
+  });
+
+  it('resume o mês e agrupa o histórico, separando o que é futuro', () => {
+    const t = (id: number, tipo: 'entrada' | 'saida', data: string | null) => ({ id, tipo, centavos: id * 100, data, descricao: null });
+    const lista = [
+      t(1, 'entrada', '2026-12-01'), t(2, 'saida', '2026-12-15'), t(3, 'saida', '2026-12-20'),
+      t(4, 'entrada', '2026-10-05'), t(5, 'saida', null), t(6, 'saida', '2027-01-01'),
+    ];
+    expect(resumoDoMes(lista, '2026-12', '2026-12-15')).toEqual({ entradas: 100, saidas: 200 });
+    expect(resumoDoMes(lista, '2026-12', '2026-12-31')).toEqual({ entradas: 100, saidas: 500 });
+    expect(resumoDoMes(lista, '2026-11', '2026-12-31')).toEqual({ entradas: 0, saidas: 0 });
+
+    const { futuras, meses, semData } = agruparHistorico(lista, '2026-12-15');
+    expect(futuras.map((x) => x.id)).toEqual([6, 3]);
+    expect(meses.map((m) => [m.mes, m.itens.map((x) => x.id)])).toEqual([['2026-12', [2, 1]], ['2026-10', [4]]]);
+    expect(semData.map((x) => x.id)).toEqual([5]);
   });
 
   it('exclui todas as parcelas só da compra escolhida', async () => {

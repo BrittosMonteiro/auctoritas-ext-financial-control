@@ -6,6 +6,14 @@ export const formatar = (centavos: number) => moeda.format(centavos / 100);
 export const nomeDa = (t: Pick<Transacao, 'tipo' | 'descricao'>) => t.descricao ?? (t.tipo === 'entrada' ? 'Entrada' : 'Saída');
 export const detalheParcela = ({ parcela: p }: Transacao) =>
   p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
+/** Centavos no formato aceito pelos campos de valor: 123456 → '1234,56'. */
+export const paraCampo = (centavos: number) => (centavos / 100).toFixed(2).replace('.', ',');
+const mesPorExtenso = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+/** '2027-01' → 'Janeiro de 2027'. */
+export const nomeDoMes = (mes: string) => {
+  const nome = mesPorExtenso.format(new Date(`${mes}-01T12:00`));
+  return nome[0].toUpperCase() + nome.slice(1);
+};
 export const formatarData = (data: string) => data.split('-').reverse().join('/');
 
 /** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
