@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { formatar, formatarData, nomeDa, useDados, useEnvio, type LivroProps } from './comum';
+import { detalheParcela, formatar, formatarData, nomeDa, useDados, useEnvio, type LivroProps } from './comum';
 import { saldoAtual, type Transacao } from './livro';
 
 interface DialogoExcluirProps {
@@ -32,6 +32,9 @@ function DialogoExcluir({ transacao, onExcluir, onFechar }: DialogoExcluirProps)
           {nomeDa(transacao)}, {formatar(transacao.centavos)}
           {transacao.data && `, ${formatarData(transacao.data)}`}
         </p>
+        {transacao.parcela && (
+          <p className="muted tiny">{detalheParcela(transacao)}. As outras parcelas continuam no histórico.</p>
+        )}
         <p className="muted tiny">O valor atual será recalculado. Não é possível desfazer.</p>
         {erro && <p className="error" role="alert">{erro}</p>}
         <div className="ext-financas-dialogo-acoes">
@@ -62,6 +65,7 @@ export function Historico({ livro }: LivroProps) {
           <li key={t.id}>
             <span className="ext-financas-info">
               <span>{nomeDa(t)}</span>
+              {t.parcela && <small className="muted">{detalheParcela(t)}</small>}
               {t.data && <small className="muted">{formatarData(t.data)}</small>}
             </span>
             <strong className={t.tipo === 'entrada' ? 'ext-financas-positivo' : 'ext-financas-negativo'}>
@@ -69,7 +73,7 @@ export function Historico({ livro }: LivroProps) {
             </strong>
             <button
               className="icon-btn"
-              aria-label={`Excluir ${nomeDa(t)}, ${formatar(t.centavos)}`}
+              aria-label={`Excluir ${nomeDa(t)}${t.parcela ? `, parcela ${t.parcela.numero} de ${t.parcela.de}` : ''}, ${formatar(t.centavos)}`}
               onClick={() => setExcluindo(t)}
             >
               <Trash2 size={18} />

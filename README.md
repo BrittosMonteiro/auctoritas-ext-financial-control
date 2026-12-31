@@ -14,6 +14,8 @@ arquivos antes de instalar.
 - Defina um **valor inicial**. Para mudar depois, toque nele e aperte Enter: as
   transações continuam e o valor atual é recalculado.
 - **Nova**: adicione ou remova um valor, com data e descrição opcionais.
+- **Parcelas**: divida o valor em até 24 vezes. Cria uma transação por parcela,
+  uma por mês, a partir da data informada ou de hoje.
 - **Histórico**: abre ao lado da lista em telas largas e em tela cheia nas
   estreitas. Cada transação pode ser excluída, com confirmação.
 - Os dados ficam só no aparelho, por usuário. Moeda: real (R$).

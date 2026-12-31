@@ -4,6 +4,8 @@ import type { Livro, Transacao } from './livro';
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const formatar = (centavos: number) => moeda.format(centavos / 100);
 export const nomeDa = (t: Transacao) => t.descricao ?? (t.tipo === 'entrada' ? 'Entrada' : 'Saída');
+export const detalheParcela = ({ parcela: p }: Transacao) =>
+  p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
 export const formatarData = (data: string) => data.split('-').reverse().join('/');
 
 /** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */

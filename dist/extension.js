@@ -267,6 +267,7 @@ var moeda = new Intl.NumberFormat("pt-BR", {
 });
 var formatar = (centavos) => moeda.format(centavos / 100);
 var nomeDa = (t) => t.descricao ?? (t.tipo === "entrada" ? "Entrada" : "Saída");
+var detalheParcela = ({ parcela: p }) => p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
 var formatarData = (data) => data.split("-").reverse().join("/");
 /** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
 function useEnvio() {
@@ -309,6 +310,49 @@ function lerValor(texto) {
 	const m = /^(\d{1,10})(?:[.,](\d{1,2}))?$/.exec(s);
 	return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
+/** Divide em centavos inteiros. A 1ª parcela recebe a sobra, para a soma dar o total. */
+function dividir(centavos, parcelas) {
+	const valor = Math.floor(centavos / parcelas);
+	return Array.from({ length: parcelas }, (_, i) => i === 0 ? centavos - valor * (parcelas - 1) : valor);
+}
+/** Soma meses a 'YYYY-MM-DD'. Se o dia não existir no mês, usa o último: 31/01 + 1 = 28/02. */
+function somarMeses(data, meses) {
+	const [ano, mes, dia] = data.split("-").map(Number);
+	const total = ano * 12 + (mes - 1) + meses;
+	const novoAno = Math.floor(total / 12);
+	const novoMes = total % 12 + 1;
+	const ultimoDia = new Date(novoAno, novoMes, 0).getDate();
+	const doisDigitos = (n) => String(n).padStart(2, "0");
+	return `${String(novoAno).padStart(4, "0")}-${doisDigitos(novoMes)}-${doisDigitos(Math.min(dia, ultimoDia))}`;
+}
+/** Data de hoje no fuso do aparelho. */
+function hoje() {
+	const d = /* @__PURE__ */ new Date();
+	return [
+		d.getFullYear(),
+		d.getMonth() + 1,
+		d.getDate()
+	].map((n) => String(n).padStart(2, "0")).join("-");
+}
+/**
+* Uma transação por parcela, uma por mês a partir da data informada ou de hoje.
+* Sem parcelamento, a transação fica como foi informada, inclusive sem data.
+*/
+function parcelar(transacao, parcelas) {
+	if (parcelas === 1) return [transacao];
+	if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > 24 || transacao.centavos < parcelas) throw new Error("Parcelamento inválido.");
+	const inicio = transacao.data ?? hoje();
+	return dividir(transacao.centavos, parcelas).map((centavos, i) => ({
+		...transacao,
+		centavos,
+		data: somarMeses(inicio, i),
+		parcela: {
+			numero: i + 1,
+			de: parcelas,
+			centavosTotal: transacao.centavos
+		}
+	}));
+}
 function saldoAtual({ valorInicial, transacoes }) {
 	return transacoes.reduce((total, t) => total + (t.tipo === "entrada" ? t.centavos : -t.centavos), valorInicial ?? 0);
 }
@@ -340,15 +384,17 @@ var Livro = class Livro {
 			valorInicial: centavos
 		}));
 	}
-	registrar(transacao) {
+	/** `transacao.centavos` é o valor total; com 2 parcelas ou mais, ele é dividido entre elas. */
+	registrar(transacao, parcelas = 1) {
 		return this.alterar((d) => {
 			const id = Math.max(0, ...d.transacoes.map((t) => t.id)) + 1;
+			const novas = parcelar(transacao, parcelas).map((t, i) => ({
+				...t,
+				id: id + i
+			}));
 			return {
 				...d,
-				transacoes: [...d.transacoes, {
-					...transacao,
-					id
-				}]
+				transacoes: [...d.transacoes, ...novas]
 			};
 		});
 	}
@@ -463,26 +509,34 @@ function ValorInicial({ livro, centavos }) {
 		})]
 	});
 }
+/** Ex.: '4x de R$ 25,00' ou, com sobra, '1ª de R$ 33,34 + 2x de R$ 33,33'. */
+function resumoParcelas(centavos, parcelas) {
+	const [primeira, demais] = dividir(centavos, parcelas);
+	return primeira === demais ? `${parcelas}x de ${formatar(demais)}` : `1ª de ${formatar(primeira)} + ${parcelas - 1}x de ${formatar(demais)}`;
+}
 function FormTransacao({ livro, onFechar }) {
 	const [tipo, setTipo] = useState("entrada");
 	const [valor, setValor] = useState("");
 	const [data, setData] = useState("");
 	const [descricao, setDescricao] = useState("");
+	const [parcelas, setParcelas] = useState(1);
 	const { erro, setErro, salvando, enviar } = useEnvio();
 	const submit = (e) => {
 		e.preventDefault();
 		const centavos = lerValor(valor);
 		if (!centavos) return setErro("Informe um valor maior que zero, como 25,90.");
+		if (centavos < parcelas) return setErro("Cada parcela precisa ter pelo menos R$ 0,01.");
 		enviar(async () => {
 			await livro.registrar({
 				tipo,
 				centavos,
 				data: data || null,
 				descricao: descricao.trim() || null
-			});
+			}, parcelas);
 			onFechar();
 		});
 	};
+	const total = lerValor(valor);
 	return /* @__PURE__ */ jsxs("form", {
 		className: "ext-financas-form",
 		"aria-label": "Nova transação",
@@ -505,7 +559,7 @@ function FormTransacao({ livro, onFechar }) {
 				className: "due-row",
 				children: [/* @__PURE__ */ jsxs("label", {
 					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: "Valor (R$)" }), /* @__PURE__ */ jsx("input", {
+					children: [/* @__PURE__ */ jsx("span", { children: parcelas > 1 ? "Valor total (R$)" : "Valor (R$)" }), /* @__PURE__ */ jsx("input", {
 						inputMode: "decimal",
 						placeholder: "0,00",
 						value: valor,
@@ -513,12 +567,35 @@ function FormTransacao({ livro, onFechar }) {
 					})]
 				}), /* @__PURE__ */ jsxs("label", {
 					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: "Data (opcional)" }), /* @__PURE__ */ jsx("input", {
+					children: [/* @__PURE__ */ jsx("span", { children: parcelas > 1 ? "Primeira parcela em (opcional)" : "Data (opcional)" }), /* @__PURE__ */ jsx("input", {
 						type: "date",
 						value: data,
 						onChange: (e) => setData(e.target.value)
 					})]
 				})]
+			}),
+			/* @__PURE__ */ jsxs("label", {
+				className: "field",
+				children: [
+					/* @__PURE__ */ jsx("span", { children: "Parcelas" }),
+					/* @__PURE__ */ jsx("select", {
+						value: parcelas,
+						onChange: (e) => setParcelas(Number(e.target.value)),
+						children: Array.from({ length: 24 }, (_, i) => i + 1).map((n) => /* @__PURE__ */ jsx("option", {
+							value: n,
+							children: n === 1 ? "Sem parcelar" : `${n}x`
+						}, n))
+					}),
+					parcelas > 1 && /* @__PURE__ */ jsxs("small", {
+						className: "muted",
+						children: [
+							total != null && total >= parcelas && `${resumoParcelas(total, parcelas)}. `,
+							"Uma por mês",
+							!data && ", a partir de hoje",
+							"."
+						]
+					})
+				]
 			}),
 			/* @__PURE__ */ jsxs("label", {
 				className: "field",
@@ -614,6 +691,10 @@ function DialogoExcluir({ transacao, onExcluir, onFechar }) {
 				formatar(transacao.centavos),
 				transacao.data && `, ${formatarData(transacao.data)}`
 			] }),
+			transacao.parcela && /* @__PURE__ */ jsxs("p", {
+				className: "muted tiny",
+				children: [detalheParcela(transacao), ". As outras parcelas continuam no histórico."]
+			}),
 			/* @__PURE__ */ jsx("p", {
 				className: "muted tiny",
 				children: "O valor atual será recalculado. Não é possível desfazer."
@@ -658,10 +739,17 @@ function Historico({ livro }) {
 			children: [...transacoes].reverse().map((t) => /* @__PURE__ */ jsxs("li", { children: [
 				/* @__PURE__ */ jsxs("span", {
 					className: "ext-financas-info",
-					children: [/* @__PURE__ */ jsx("span", { children: nomeDa(t) }), t.data && /* @__PURE__ */ jsx("small", {
-						className: "muted",
-						children: formatarData(t.data)
-					})]
+					children: [
+						/* @__PURE__ */ jsx("span", { children: nomeDa(t) }),
+						t.parcela && /* @__PURE__ */ jsx("small", {
+							className: "muted",
+							children: detalheParcela(t)
+						}),
+						t.data && /* @__PURE__ */ jsx("small", {
+							className: "muted",
+							children: formatarData(t.data)
+						})
+					]
 				}),
 				/* @__PURE__ */ jsxs("strong", {
 					className: t.tipo === "entrada" ? "ext-financas-positivo" : "ext-financas-negativo",
@@ -673,7 +761,7 @@ function Historico({ livro }) {
 				}),
 				/* @__PURE__ */ jsx("button", {
 					className: "icon-btn",
-					"aria-label": `Excluir ${nomeDa(t)}, ${formatar(t.centavos)}`,
+					"aria-label": `Excluir ${nomeDa(t)}${t.parcela ? `, parcela ${t.parcela.numero} de ${t.parcela.de}` : ""}, ${formatar(t.centavos)}`,
 					onClick: () => setExcluindo(t),
 					children: /* @__PURE__ */ jsx(Trash, { size: 18 })
 				})
@@ -692,7 +780,7 @@ function Historico({ livro }) {
 var extension_default = {
 	id: "financas",
 	name: "Controle financeiro",
-	version: "1.0.0",
+	version: "1.1.0",
 	description: "Card na tela principal com o valor atual, entradas, saídas e histórico de transações.",
 	author: "BrittosMonteiro",
 	apiVersion: 1,

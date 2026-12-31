@@ -1,9 +1,55 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestEnv } from '../sdk/testing';
 import financas from '../src/index';
-import { lerValor, Livro, saldoAtual, VAZIO } from '../src/livro';
+import { dividir, lerValor, Livro, saldoAtual, somarMeses, VAZIO } from '../src/livro';
 
 describe('controle financeiro', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('divide o total sem perder centavos', () => {
+    expect(dividir(10000, 4)).toEqual([2500, 2500, 2500, 2500]);
+    expect(dividir(10000, 3)).toEqual([3334, 3333, 3333]);
+    for (let n = 1; n <= 24; n++) expect(dividir(12345, n).reduce((a, b) => a + b)).toBe(12345);
+  });
+
+  it('soma meses sem pular os mais curtos', () => {
+    const datas = (inicio: string, n: number) => Array.from({ length: n }, (_, i) => somarMeses(inicio, i));
+    expect(datas('2026-12-31', 5)).toEqual(['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+    expect(somarMeses('2027-01-31', 13)).toBe('2028-02-29');
+    expect(somarMeses('2026-01-15', 23)).toBe('2027-12-15');
+  });
+
+  it('cria uma transação por parcela, a partir da data informada', async () => {
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    let avisos = 0;
+    livro.observar(() => avisos++);
+    await livro.registrar({ tipo: 'saida', centavos: 10000, data: '2026-11-10', descricao: 'Tênis' }, 3);
+    const comum = { tipo: 'saida', descricao: 'Tênis' };
+    expect(livro.atual().transacoes).toEqual([
+      { ...comum, id: 1, centavos: 3334, data: '2026-11-10', parcela: { numero: 1, de: 3, centavosTotal: 10000 } },
+      { ...comum, id: 2, centavos: 3333, data: '2026-12-10', parcela: { numero: 2, de: 3, centavosTotal: 10000 } },
+      { ...comum, id: 3, centavos: 3333, data: '2027-01-10', parcela: { numero: 3, de: 3, centavosTotal: 10000 } },
+    ]);
+    expect(saldoAtual(livro.atual())).toBe(-10000);
+    expect(avisos).toBe(1); // gravadas juntas: ou todas, ou nenhuma
+  });
+
+  it('sem data, parcela a partir de hoje', async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 31, 23, 30), toFake: ['Date'] });
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    await livro.registrar({ tipo: 'entrada', centavos: 200, data: null, descricao: null }, 2);
+    expect(livro.atual().transacoes.map((t) => t.data)).toEqual(['2026-12-31', '2027-01-31']);
+  });
+
+  it('recusa parcelamento inválido sem travar as próximas gravações', async () => {
+    const livro = await Livro.abrir((await createTestEnv().activate(financas)).storage);
+    const t = { tipo: 'saida', centavos: 100, data: null, descricao: null } as const;
+    for (const n of [0, 1.5, 25]) await expect(livro.registrar(t, n)).rejects.toThrow('Parcelamento inválido');
+    await expect(livro.registrar({ ...t, centavos: 1 }, 2)).rejects.toThrow('Parcelamento inválido');
+    await livro.registrar(t, 24);
+    expect(livro.atual().transacoes).toHaveLength(24);
+  });
+
   it('lê valores digitados em centavos', () => {
     const casos: [string, number | null][] = [
       ['1234', 123400], ['1234,5', 123450], ['1.234,56', 123456], ['1.000', 100000],

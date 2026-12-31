@@ -6,6 +6,30 @@ fica no topo. **Toda alteração ganha uma entrada aqui, no mesmo PR.**
 ## Pendências e ideias
 
 - [ ] Editar transações (hoje só dá para excluir).
+- [ ] Excluir todas as parcelas de uma vez (hoje é uma por uma).
+
+---
+
+## 1.1.0 — 2026-12-31 · Parcelamento
+
+**Solicitação**: ao criar uma transação, poder parcelar em até 24 vezes. O valor
+é dividido e cada parcela vira uma transação, mostrando o valor total e o da
+parcela. Sem data, a primeira é hoje e as seguintes, um mês depois da anterior.
+
+**Decisões**
+- Vale para entradas e saídas. Sem parcelar, nada muda: a data continua opcional.
+- Se a divisão não for exata, a sobra de centavos vai para a 1ª parcela:
+  R$ 100,00 em 3x = 33,34 + 33,33 + 33,33.
+- O mês seguinte é contado da data da 1ª parcela. Se o dia não existir no mês,
+  usa o último: 31/01, 28/02, 31/03.
+- Todas as parcelas entram no valor atual ao registrar, como já acontecia com
+  transações de data futura.
+- As parcelas são gravadas juntas, mas excluídas uma por uma.
+- O campo `parcela` é opcional nos dados salvos, então os da 1.0.0 continuam
+  valendo.
+
+**Alterações**: `src/livro.ts`, `src/comum.ts`, `src/CardFinancas.tsx`,
+`src/Historico.tsx`, `test/financas.test.ts`, `README.md` e `dist/`.
 
 ---
 
