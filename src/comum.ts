@@ -1,9 +1,11 @@
-import { useState, useSyncExternalStore } from 'react';
-import type { Livro, Transacao } from './livro';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { hoje, type Livro, type Transacao } from './livro';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const formatar = (centavos: number) => moeda.format(centavos / 100);
-export const nomeDa = (t: Transacao) => t.descricao ?? (t.tipo === 'entrada' ? 'Entrada' : 'Saída');
+export const nomeDa = (t: Pick<Transacao, 'tipo' | 'descricao'>) => t.descricao ?? (t.tipo === 'entrada' ? 'Entrada' : 'Saída');
+export const detalheParcela = ({ parcela: p }: Transacao) =>
+  p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
 export const formatarData = (data: string) => data.split('-').reverse().join('/');
 
 /** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
@@ -26,6 +28,31 @@ export function useEnvio() {
 
 export interface LivroProps {
   livro: Livro;
+}
+
+/** Data de hoje, atualizada se o dia virar com o app aberto ou em segundo plano. */
+function useHoje(): string {
+  const [dia, setDia] = useState(hoje);
+  useEffect(() => {
+    const atualizar = () => setDia(hoje());
+    const timer = setInterval(atualizar, 60_000);
+    document.addEventListener('visibilitychange', atualizar);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', atualizar);
+    };
+  }, []);
+  return dia;
+}
+
+/** Data de hoje; ao abrir e quando o dia vira, lança as recorrências que venceram. */
+export function useDia(livro: Livro): string {
+  const dia = useHoje();
+  useEffect(() => {
+    // Se a gravação falhar, tenta de novo na próxima abertura.
+    livro.lancarRecorrencias(dia).catch(() => {});
+  }, [livro, dia]);
+  return dia;
 }
 
 export const useDados = (livro: Livro) => useSyncExternalStore(livro.observar, livro.atual);

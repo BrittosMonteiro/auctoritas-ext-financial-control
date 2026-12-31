@@ -52,6 +52,7 @@ Ela é compilada aqui e instalada no app pelo catálogo oficial
 npm install
 npm test             # vitest (usa sdk/testing.ts, sem o app)
 npm run build        # gera dist/extension.js, dist/extension.css, dist/manifest.json
+npm run playground   # roda a extensão sozinha, sem o app, em :5175
 npm run dev          # recompila ao salvar e serve dist/ em :5174 com CORS
 npm run release-info # bloco de versão para o catálogo
 ```

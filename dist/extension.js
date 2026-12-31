@@ -260,37 +260,6 @@ var __iconData = {
 };
 __iconData.node;
 var Trash = createLucideIcon(__iconData);
-// src/comum.ts
-var moeda = new Intl.NumberFormat("pt-BR", {
-	style: "currency",
-	currency: "BRL"
-});
-var formatar = (centavos) => moeda.format(centavos / 100);
-var nomeDa = (t) => t.descricao ?? (t.tipo === "entrada" ? "Entrada" : "Saída");
-var formatarData = (data) => data.split("-").reverse().join("/");
-/** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
-function useEnvio() {
-	const [erro, setErro] = useState(null);
-	const [salvando, setSalvando] = useState(false);
-	const enviar = async (gravar) => {
-		setErro(null);
-		setSalvando(true);
-		try {
-			await gravar();
-		} catch {
-			setErro("Não foi possível salvar. Tente de novo.");
-		} finally {
-			setSalvando(false);
-		}
-	};
-	return {
-		erro,
-		setErro,
-		salvando,
-		enviar
-	};
-}
-var useDados = (livro) => useSyncExternalStore(livro.observar, livro.atual);
 // src/livro.ts
 var VAZIO = {
 	v: 1,
@@ -309,8 +278,100 @@ function lerValor(texto) {
 	const m = /^(\d{1,10})(?:[.,](\d{1,2}))?$/.exec(s);
 	return m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : null;
 }
-function saldoAtual({ valorInicial, transacoes }) {
-	return transacoes.reduce((total, t) => total + (t.tipo === "entrada" ? t.centavos : -t.centavos), valorInicial ?? 0);
+/** Divide em centavos inteiros. A 1ª parcela recebe a sobra, para a soma dar o total. */
+function dividir(centavos, parcelas) {
+	const valor = Math.floor(centavos / parcelas);
+	return Array.from({ length: parcelas }, (_, i) => i === 0 ? centavos - valor * (parcelas - 1) : valor);
+}
+/** Soma meses a 'YYYY-MM-DD'. Se o dia não existir no mês, usa o último: 31/01 + 1 = 28/02. */
+function somarMeses(data, meses) {
+	const [ano, mes, dia] = data.split("-").map(Number);
+	const total = ano * 12 + (mes - 1) + meses;
+	const novoAno = Math.floor(total / 12);
+	const novoMes = total % 12 + 1;
+	const ultimoDia = new Date(novoAno, novoMes, 0).getDate();
+	const doisDigitos = (n) => String(n).padStart(2, "0");
+	return `${String(novoAno).padStart(4, "0")}-${doisDigitos(novoMes)}-${doisDigitos(Math.min(dia, ultimoDia))}`;
+}
+/** Data de hoje no fuso do aparelho. */
+function hoje() {
+	const d = /* @__PURE__ */ new Date();
+	return [
+		d.getFullYear(),
+		d.getMonth() + 1,
+		d.getDate()
+	].map((n) => String(n).padStart(2, "0")).join("-");
+}
+/**
+* Uma transação por parcela, uma por mês a partir da data informada ou de hoje.
+*/
+function parcelar(transacao, parcelas) {
+	if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > 24 || transacao.centavos < parcelas) throw new Error("Parcelamento inválido.");
+	const inicio = transacao.data ?? hoje();
+	if (parcelas === 1) return [{
+		...transacao,
+		data: inicio
+	}];
+	return dividir(transacao.centavos, parcelas).map((centavos, i) => ({
+		...transacao,
+		centavos,
+		data: somarMeses(inicio, i),
+		parcela: {
+			numero: i + 1,
+			de: parcelas,
+			centavosTotal: transacao.centavos
+		}
+	}));
+}
+var proximaData = (r) => somarMeses(r.inicio, r.lancadas);
+/** Datas que já chegaram e ainda não viraram transação. */
+function datasVencidas(r, dia) {
+	const datas = [];
+	for (let n = r.lancadas; somarMeses(r.inicio, n) <= dia; n++) datas.push(somarMeses(r.inicio, n));
+	return datas;
+}
+var proximoId = (itens) => Math.max(0, ...itens.map((i) => i.id)) + 1;
+/** Cria as transações das datas que já chegaram, inclusive as de meses em que o app não foi aberto. */
+function lancarVencidas(d, dia) {
+	const novas = (d.recorrencias ?? []).flatMap((r) => datasVencidas(r, dia).map((data) => ({
+		tipo: r.tipo,
+		centavos: r.centavos,
+		data,
+		descricao: r.descricao,
+		mensal: true
+	})));
+	if (novas.length === 0) return d;
+	novas.sort((a, b) => a.data.localeCompare(b.data));
+	const id = proximoId(d.transacoes);
+	return {
+		...d,
+		transacoes: [...d.transacoes, ...novas.map((t, i) => ({
+			...t,
+			id: id + i
+		}))],
+		recorrencias: d.recorrencias?.map((r) => ({
+			...r,
+			lancadas: r.lancadas + datasVencidas(r, dia).length
+		}))
+	};
+}
+/** Transações com data futura só contam no valor atual quando a data chega. */
+var ehFutura = (t, dia) => t.data != null && t.data > dia;
+/** Da data mais recente para a mais antiga; no mesmo dia, a última registrada primeiro. Sem data, no fim. */
+var porData = (transacoes) => [...transacoes].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? "") || b.id - a.id);
+/** Valor na data `dia` ('YYYY-MM-DD'). Transações sem data sempre contam. */
+function saldoAtual({ valorInicial, transacoes }, dia) {
+	return transacoes.filter((t) => !ehFutura(t, dia)).reduce((total, t) => total + (t.tipo === "entrada" ? t.centavos : -t.centavos), valorInicial ?? 0);
+}
+/**
+* Parcelas da mesma compra que ainda existem, incluindo a própria transação.
+* As parcelas são gravadas juntas, com ids seguidos, então `id - numero` é igual
+* em todas elas e diferente em cada compra.
+*/
+function parcelasDaCompra(transacoes, t) {
+	const { parcela, id } = t;
+	if (!parcela) return [t];
+	return transacoes.filter((x) => x.parcela && x.id - x.parcela.numero === id - parcela.numero);
 }
 /**
 * Estado compartilhado entre o card e o painel do histórico, que podem estar
@@ -340,17 +401,46 @@ var Livro = class Livro {
 			valorInicial: centavos
 		}));
 	}
-	registrar(transacao) {
+	/** `transacao.centavos` é o valor total; com 2 parcelas ou mais, ele é dividido entre elas. */
+	registrar(transacao, parcelas = 1) {
 		return this.alterar((d) => {
-			const id = Math.max(0, ...d.transacoes.map((t) => t.id)) + 1;
+			const id = proximoId(d.transacoes);
+			const novas = parcelar(transacao, parcelas).map((t, i) => ({
+				...t,
+				id: id + i
+			}));
 			return {
 				...d,
-				transacoes: [...d.transacoes, {
-					...transacao,
-					id
-				}]
+				transacoes: [...d.transacoes, ...novas]
 			};
 		});
+	}
+	/** Repete todo mês a partir da data informada ou de hoje, já lançando o que venceu. */
+	registrarMensal({ data, ...resto }, dia = hoje()) {
+		return this.alterar((d) => {
+			const recorrencias = d.recorrencias ?? [];
+			const nova = {
+				...resto,
+				id: proximoId(recorrencias),
+				inicio: data ?? dia,
+				lancadas: 0
+			};
+			return lancarVencidas({
+				...d,
+				recorrencias: [...recorrencias, nova]
+			}, dia);
+		});
+	}
+	/** Chamado ao abrir o app e quando o dia vira. Pode repetir: cada data é lançada uma vez só. */
+	lancarRecorrencias(dia) {
+		return this.alterar((d) => lancarVencidas(d, dia));
+	}
+	/** Para de repetir. As transações já lançadas continuam. */
+	excluirRecorrencia(id) {
+		return this.alterar((d) => ({
+			...d,
+			recorrencias: d.recorrencias?.filter((r) => r.id !== id)
+		}));
 	}
 	excluir(id) {
 		return this.alterar((d) => ({
@@ -358,9 +448,22 @@ var Livro = class Livro {
 			transacoes: d.transacoes.filter((t) => t.id !== id)
 		}));
 	}
+	/** Exclui a transação e as outras parcelas da mesma compra. */
+	excluirCompra(id) {
+		return this.alterar((d) => {
+			const alvo = d.transacoes.find((t) => t.id === id);
+			if (!alvo) return d;
+			const compra = new Set(parcelasDaCompra(d.transacoes, alvo));
+			return {
+				...d,
+				transacoes: d.transacoes.filter((t) => !compra.has(t))
+			};
+		});
+	}
 	alterar(mudar) {
 		const gravacao = this.fila.then(async () => {
 			const novo = mudar(this.dados);
+			if (novo === this.dados) return;
 			await this.storage.set(CHAVE, novo);
 			this.dados = novo;
 			for (const fn of this.ouvintes) fn();
@@ -369,6 +472,60 @@ var Livro = class Livro {
 		return gravacao;
 	}
 };
+// src/comum.ts
+var moeda = new Intl.NumberFormat("pt-BR", {
+	style: "currency",
+	currency: "BRL"
+});
+var formatar = (centavos) => moeda.format(centavos / 100);
+var nomeDa = (t) => t.descricao ?? (t.tipo === "entrada" ? "Entrada" : "Saída");
+var detalheParcela = ({ parcela: p }) => p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
+var formatarData = (data) => data.split("-").reverse().join("/");
+/** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
+function useEnvio() {
+	const [erro, setErro] = useState(null);
+	const [salvando, setSalvando] = useState(false);
+	const enviar = async (gravar) => {
+		setErro(null);
+		setSalvando(true);
+		try {
+			await gravar();
+		} catch {
+			setErro("Não foi possível salvar. Tente de novo.");
+		} finally {
+			setSalvando(false);
+		}
+	};
+	return {
+		erro,
+		setErro,
+		salvando,
+		enviar
+	};
+}
+/** Data de hoje, atualizada se o dia virar com o app aberto ou em segundo plano. */
+function useHoje() {
+	const [dia, setDia] = useState(hoje);
+	useEffect(() => {
+		const atualizar = () => setDia(hoje());
+		const timer = setInterval(atualizar, 6e4);
+		document.addEventListener("visibilitychange", atualizar);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", atualizar);
+		};
+	}, []);
+	return dia;
+}
+/** Data de hoje; ao abrir e quando o dia vira, lança as recorrências que venceram. */
+function useDia(livro) {
+	const dia = useHoje();
+	useEffect(() => {
+		livro.lancarRecorrencias(dia).catch(() => {});
+	}, [livro, dia]);
+	return dia;
+}
+var useDados = (livro) => useSyncExternalStore(livro.observar, livro.atual);
 // sdk/jsx-runtime.ts
 var shared = globalThis.__AUCTORITAS__;
 if (!shared) throw new Error("Auctoritas: runtime JSX compartilhado não encontrado. A extensão precisa rodar dentro do app.");
@@ -463,26 +620,50 @@ function ValorInicial({ livro, centavos }) {
 		})]
 	});
 }
+/** Ex.: '4x de R$ 25,00' ou, com sobra, '1ª de R$ 33,34 + 2x de R$ 33,33'. */
+function resumoParcelas(centavos, parcelas) {
+	const [primeira, demais] = dividir(centavos, parcelas);
+	return primeira === demais ? `${parcelas}x de ${formatar(demais)}` : `1ª de ${formatar(primeira)} + ${parcelas - 1}x de ${formatar(demais)}`;
+}
+/** Limite para uma data digitada errada não lançar centenas de meses de uma vez. */
+var MESES_PASSADOS_MAX = 60;
+function resumoMensal(data, vencidas) {
+	const dia = Number((data || hoje()).slice(8));
+	const quando = `Todo dia ${dia}${dia > 28 ? " ou no último dia do mês" : ""}, até você parar.`;
+	if (vencidas === 0) return quando;
+	return `${quando} ${vencidas === 1 ? "Lança 1 mês agora." : `Lança ${vencidas} meses agora, desde a data informada.`}`;
+}
 function FormTransacao({ livro, onFechar }) {
 	const [tipo, setTipo] = useState("entrada");
 	const [valor, setValor] = useState("");
 	const [data, setData] = useState("");
 	const [descricao, setDescricao] = useState("");
+	const [repeticao, setRepeticao] = useState("1");
+	const mensal = repeticao === "mensal";
+	const parcelas = mensal ? 1 : Number(repeticao);
 	const { erro, setErro, salvando, enviar } = useEnvio();
+	const vencidas = mensal ? datasVencidas({
+		inicio: data || hoje(),
+		lancadas: 0
+	}, hoje()).length : 0;
 	const submit = (e) => {
 		e.preventDefault();
 		const centavos = lerValor(valor);
 		if (!centavos) return setErro("Informe um valor maior que zero, como 25,90.");
+		if (centavos < parcelas) return setErro("Cada parcela precisa ter pelo menos R$ 0,01.");
+		if (mensal && vencidas > MESES_PASSADOS_MAX) return setErro("Escolha uma data dos últimos 5 anos.");
 		enviar(async () => {
-			await livro.registrar({
+			const nova = {
 				tipo,
 				centavos,
 				data: data || null,
 				descricao: descricao.trim() || null
-			});
+			};
+			await (mensal ? livro.registrarMensal(nova) : livro.registrar(nova, parcelas));
 			onFechar();
 		});
 	};
+	const total = lerValor(valor);
 	return /* @__PURE__ */ jsxs("form", {
 		className: "ext-financas-form",
 		"aria-label": "Nova transação",
@@ -505,7 +686,7 @@ function FormTransacao({ livro, onFechar }) {
 				className: "due-row",
 				children: [/* @__PURE__ */ jsxs("label", {
 					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: "Valor (R$)" }), /* @__PURE__ */ jsx("input", {
+					children: [/* @__PURE__ */ jsx("span", { children: parcelas > 1 ? "Valor total (R$)" : "Valor (R$)" }), /* @__PURE__ */ jsx("input", {
 						inputMode: "decimal",
 						placeholder: "0,00",
 						value: valor,
@@ -513,12 +694,56 @@ function FormTransacao({ livro, onFechar }) {
 					})]
 				}), /* @__PURE__ */ jsxs("label", {
 					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: "Data (opcional)" }), /* @__PURE__ */ jsx("input", {
+					children: [/* @__PURE__ */ jsx("span", { children: mensal ? "Começa em (opcional)" : parcelas > 1 ? "Primeira parcela em (opcional)" : "Data (opcional)" }), /* @__PURE__ */ jsx("input", {
 						type: "date",
 						value: data,
 						onChange: (e) => setData(e.target.value)
 					})]
 				})]
+			}),
+			/* @__PURE__ */ jsxs("label", {
+				className: "field",
+				children: [
+					/* @__PURE__ */ jsx("span", { children: "Repetição" }),
+					/* @__PURE__ */ jsxs("select", {
+						value: repeticao,
+						onChange: (e) => setRepeticao(e.target.value),
+						children: [
+							/* @__PURE__ */ jsx("option", {
+								value: "1",
+								children: "Uma vez"
+							}),
+							/* @__PURE__ */ jsx("option", {
+								value: "mensal",
+								children: "Todo mês"
+							}),
+							/* @__PURE__ */ jsx("optgroup", {
+								label: "Parcelar",
+								children: Array.from({ length: 23 }, (_, i) => i + 2).map((n) => /* @__PURE__ */ jsxs("option", {
+									value: n,
+									children: [
+										"Em ",
+										n,
+										"x"
+									]
+								}, n))
+							})
+						]
+					}),
+					mensal && /* @__PURE__ */ jsx("small", {
+						className: "muted",
+						children: resumoMensal(data, vencidas)
+					}),
+					parcelas > 1 && /* @__PURE__ */ jsxs("small", {
+						className: "muted",
+						children: [
+							total != null && total >= parcelas && `${resumoParcelas(total, parcelas)}. `,
+							"Uma por mês",
+							!data && ", a partir de hoje",
+							"."
+						]
+					})
+				]
 			}),
 			/* @__PURE__ */ jsxs("label", {
 				className: "field",
@@ -551,9 +776,10 @@ function FormTransacao({ livro, onFechar }) {
 }
 function CardFinancas({ livro, openPanel, panelOpen }) {
 	const dados = useDados(livro);
+	const dia = useDia(livro);
 	const [formAberto, setFormAberto] = useState(false);
 	if (dados.valorInicial == null) return /* @__PURE__ */ jsx(FormValorInicial, { livro });
-	const saldo = saldoAtual(dados);
+	const saldo = saldoAtual(dados, dia);
 	return /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsxs("div", {
 		className: "ext-financas-resumo",
 		children: [
@@ -591,7 +817,7 @@ function CardFinancas({ livro, openPanel, panelOpen }) {
 	})] });
 }
 // src/Historico.tsx
-function DialogoExcluir({ transacao, onExcluir, onFechar }) {
+function Dialogo({ titulo, children, acoes, onFechar }) {
 	const ref = useRef(null);
 	const { erro, salvando, enviar } = useEnvio();
 	useEffect(() => {
@@ -606,18 +832,9 @@ function DialogoExcluir({ transacao, onExcluir, onFechar }) {
 		children: /* @__PURE__ */ jsxs("div", { children: [
 			/* @__PURE__ */ jsx("h3", {
 				id: "ext-financas-dialogo-titulo",
-				children: "Excluir transação?"
+				children: titulo
 			}),
-			/* @__PURE__ */ jsxs("p", { children: [
-				nomeDa(transacao),
-				", ",
-				formatar(transacao.centavos),
-				transacao.data && `, ${formatarData(transacao.data)}`
-			] }),
-			/* @__PURE__ */ jsx("p", {
-				className: "muted tiny",
-				children: "O valor atual será recalculado. Não é possível desfazer."
-			}),
+			children,
 			erro && /* @__PURE__ */ jsx("p", {
 				className: "error",
 				role: "alert",
@@ -629,70 +846,167 @@ function DialogoExcluir({ transacao, onExcluir, onFechar }) {
 					className: "btn ghost",
 					onClick: () => ref.current?.close(),
 					children: "Cancelar"
-				}), /* @__PURE__ */ jsx("button", {
+				}), acoes.map(({ texto, executar }) => /* @__PURE__ */ jsx("button", {
 					className: "btn danger-solid",
 					disabled: salvando,
-					onClick: () => enviar(onExcluir),
-					children: "Excluir"
-				})]
+					onClick: () => enviar(async () => {
+						await executar();
+						onFechar();
+					}),
+					children: texto
+				}, texto))]
 			})
 		] })
 	});
 }
+function Valor({ tipo, centavos }) {
+	return /* @__PURE__ */ jsxs("strong", {
+		className: tipo === "entrada" ? "ext-financas-positivo" : "ext-financas-negativo",
+		children: [
+			tipo === "entrada" ? "+" : "−",
+			" ",
+			formatar(centavos)
+		]
+	});
+}
+/** O que se repete todo mês, com a próxima data e a opção de parar. */
+function Recorrencias({ livro, recorrencias }) {
+	const porProxima = [...recorrencias].sort((a, b) => proximaData(a).localeCompare(proximaData(b)));
+	const [parando, setParando] = useState(null);
+	return /* @__PURE__ */ jsxs(Fragment, { children: [
+		/* @__PURE__ */ jsx("h3", {
+			className: "ext-financas-titulo",
+			children: "Todo mês"
+		}),
+		/* @__PURE__ */ jsx("ul", {
+			className: "ext-financas-lista",
+			"aria-label": "Repetições mensais",
+			children: porProxima.map((r) => /* @__PURE__ */ jsxs("li", { children: [
+				/* @__PURE__ */ jsxs("span", {
+					className: "ext-financas-info",
+					children: [/* @__PURE__ */ jsx("span", { children: nomeDa(r) }), /* @__PURE__ */ jsxs("small", {
+						className: "muted",
+						children: ["Próxima: ", formatarData(proximaData(r))]
+					})]
+				}),
+				/* @__PURE__ */ jsx(Valor, { ...r }),
+				/* @__PURE__ */ jsx("button", {
+					className: "icon-btn",
+					"aria-label": `Parar de repetir ${nomeDa(r)}, ${formatar(r.centavos)}`,
+					onClick: () => setParando(r),
+					children: /* @__PURE__ */ jsx(Trash, { size: 18 })
+				})
+			] }, r.id))
+		}),
+		parando && /* @__PURE__ */ jsxs(Dialogo, {
+			titulo: "Parar de repetir?",
+			onFechar: () => setParando(null),
+			acoes: [{
+				texto: "Parar",
+				executar: () => livro.excluirRecorrencia(parando.id)
+			}],
+			children: [/* @__PURE__ */ jsxs("p", { children: [
+				nomeDa(parando),
+				", ",
+				formatar(parando.centavos),
+				" por mês"
+			] }), /* @__PURE__ */ jsx("p", {
+				className: "muted tiny",
+				children: "As transações já lançadas continuam no histórico."
+			})]
+		}, parando.id)
+	] });
+}
 function Historico({ livro }) {
 	const dados = useDados(livro);
-	const { transacoes } = dados;
+	const dia = useDia(livro);
+	const { transacoes, recorrencias = [] } = dados;
 	const [excluindo, setExcluindo] = useState(null);
-	if (transacoes.length === 0) return /* @__PURE__ */ jsx("p", {
-		className: "muted tiny",
-		children: "Nenhuma transação ainda."
-	});
+	const parcelas = excluindo ? parcelasDaCompra(transacoes, excluindo).length : 0;
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		/* @__PURE__ */ jsxs("p", {
 			className: "muted",
-			children: ["Valor atual: ", formatar(saldoAtual(dados))]
+			children: ["Valor atual: ", formatar(saldoAtual(dados, dia))]
+		}),
+		recorrencias.length > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Recorrencias, {
+			livro,
+			recorrencias
+		}), /* @__PURE__ */ jsx("h3", {
+			className: "ext-financas-titulo",
+			children: "Transações"
+		})] }),
+		transacoes.length === 0 && /* @__PURE__ */ jsx("p", {
+			className: "muted tiny",
+			children: "Nenhuma transação ainda."
 		}),
 		/* @__PURE__ */ jsx("ul", {
 			className: "ext-financas-lista",
 			"aria-label": "Histórico de transações",
-			children: [...transacoes].reverse().map((t) => /* @__PURE__ */ jsxs("li", { children: [
+			children: porData(transacoes).map((t) => /* @__PURE__ */ jsxs("li", { children: [
 				/* @__PURE__ */ jsxs("span", {
 					className: "ext-financas-info",
-					children: [/* @__PURE__ */ jsx("span", { children: nomeDa(t) }), t.data && /* @__PURE__ */ jsx("small", {
-						className: "muted",
-						children: formatarData(t.data)
-					})]
-				}),
-				/* @__PURE__ */ jsxs("strong", {
-					className: t.tipo === "entrada" ? "ext-financas-positivo" : "ext-financas-negativo",
 					children: [
-						t.tipo === "entrada" ? "+" : "−",
-						" ",
-						formatar(t.centavos)
+						/* @__PURE__ */ jsx("span", { children: nomeDa(t) }),
+						t.parcela && /* @__PURE__ */ jsx("small", {
+							className: "muted",
+							children: detalheParcela(t)
+						}),
+						t.data && /* @__PURE__ */ jsxs("small", {
+							className: "muted",
+							children: [
+								formatarData(t.data),
+								t.mensal && " · Todo mês",
+								ehFutura(t, dia) && " · Futura, ainda não conta"
+							]
+						})
 					]
 				}),
+				/* @__PURE__ */ jsx(Valor, { ...t }),
 				/* @__PURE__ */ jsx("button", {
 					className: "icon-btn",
-					"aria-label": `Excluir ${nomeDa(t)}, ${formatar(t.centavos)}`,
+					"aria-label": `Excluir ${nomeDa(t)}${t.parcela ? `, parcela ${t.parcela.numero} de ${t.parcela.de}` : ""}, ${formatar(t.centavos)}`,
 					onClick: () => setExcluindo(t),
 					children: /* @__PURE__ */ jsx(Trash, { size: 18 })
 				})
 			] }, t.id))
 		}),
-		excluindo && /* @__PURE__ */ jsx(DialogoExcluir, {
-			transacao: excluindo,
+		excluindo && /* @__PURE__ */ jsxs(Dialogo, {
+			titulo: "Excluir transação?",
 			onFechar: () => setExcluindo(null),
-			onExcluir: async () => {
-				await livro.excluir(excluindo.id);
-				setExcluindo(null);
-			}
+			acoes: [{
+				texto: parcelas > 1 ? "Só esta parcela" : "Excluir",
+				executar: () => livro.excluir(excluindo.id)
+			}, ...parcelas > 1 ? [{
+				texto: `Todas as ${parcelas} parcelas`,
+				executar: () => livro.excluirCompra(excluindo.id)
+			}] : []],
+			children: [
+				/* @__PURE__ */ jsxs("p", { children: [
+					nomeDa(excluindo),
+					", ",
+					formatar(excluindo.centavos),
+					excluindo.data && `, ${formatarData(excluindo.data)}`
+				] }),
+				excluindo.parcela && /* @__PURE__ */ jsx("p", {
+					className: "muted tiny",
+					children: detalheParcela(excluindo)
+				}),
+				excluindo.mensal && /* @__PURE__ */ jsx("p", {
+					className: "muted tiny",
+					children: "Exclui só este mês. A repetição continua."
+				}),
+				/* @__PURE__ */ jsx("p", {
+					className: "muted tiny",
+					children: "O valor atual será recalculado. Não é possível desfazer."
+				})
+			]
 		}, excluindo.id)
 	] });
 }
 var extension_default = {
 	id: "financas",
 	name: "Controle financeiro",
-	version: "1.0.0",
+	version: "1.1.0",
 	description: "Card na tela principal com o valor atual, entradas, saídas e histórico de transações.",
 	author: "BrittosMonteiro",
 	apiVersion: 1,
