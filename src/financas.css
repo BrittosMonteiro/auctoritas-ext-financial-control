@@ -22,6 +22,7 @@
   gap: 0.4rem;
 }
 .ext-financas-lista li { display: flex; align-items: center; gap: 0.5rem; min-height: 48px; padding: 0.2rem 0.2rem 0.2rem 0.75rem; background: var(--surface-2); border-radius: 12px; }
+.ext-financas-titulo { margin: 0.6rem 0 0.4rem; font-size: 0.9rem; }
 .ext-financas-info { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
 .ext-financas-lista strong { white-space: nowrap; }
 .ext-financas-positivo { color: var(--ok); }
@@ -37,4 +38,4 @@
 .ext-financas-dialogo::backdrop { background: rgb(0 0 0 / 50%); }
 .ext-financas-dialogo > div { display: grid; gap: 0.6rem; padding: 1.1rem; }
 .ext-financas-dialogo p { margin: 0; overflow-wrap: anywhere; }
-.ext-financas-dialogo-acoes { display: flex; justify-content: flex-end; gap: 0.4rem; margin-top: 0.4rem; }
+.ext-financas-dialogo-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; margin-top: 0.4rem; }

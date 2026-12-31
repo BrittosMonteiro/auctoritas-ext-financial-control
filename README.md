@@ -13,11 +13,19 @@ arquivos antes de instalar.
 
 - Defina um **valor inicial**. Para mudar depois, toque nele e aperte Enter: as
   transações continuam e o valor atual é recalculado.
-- **Nova**: adicione ou remova um valor, com data e descrição opcionais.
+- **Nova**: adicione ou remova um valor, com data e descrição opcionais. Sem
+  data, vale a de hoje.
 - **Parcelas**: divida o valor em até 24 vezes. Cria uma transação por parcela,
   uma por mês, a partir da data informada ou de hoje.
-- **Histórico**: abre ao lado da lista em telas largas e em tela cheia nas
-  estreitas. Cada transação pode ser excluída, com confirmação.
+- **Todo mês**: para salário, aluguel e outros valores fixos. A cada mês, quando a
+  data chega, a transação é criada sozinha, até você parar a repetição no
+  histórico.
+- **Datas futuras**: a transação aparece no histórico, mas só muda o valor atual
+  quando a data chega.
+- **Histórico**: em ordem de data, da mais recente para a mais antiga. Abre
+  ao lado da lista em telas largas e em tela cheia nas estreitas. Cada transação
+  pode ser excluída, com confirmação. Nas parceladas, dá para excluir só uma
+  parcela ou todas.
 - Os dados ficam só no aparelho, por usuário. Moeda: real (R$).
 
 ## Desenvolvimento

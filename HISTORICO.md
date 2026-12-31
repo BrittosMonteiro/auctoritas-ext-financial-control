@@ -5,31 +5,66 @@ fica no topo. **Toda alteração ganha uma entrada aqui, no mesmo PR.**
 
 ## Pendências e ideias
 
+Sugestões para a 1.2.0:
+
 - [ ] Editar transações (hoje só dá para excluir).
-- [ ] Excluir todas as parcelas de uma vez (hoje é uma por uma).
+- [ ] Editar uma repetição mensal, como um aumento de salário, valendo só a partir
+  do mês seguinte (hoje é parar e criar outra).
+- [ ] Resumo do mês: entradas, saídas e resultado, com troca de mês.
+- [ ] Histórico agrupado por mês, com as futuras numa seção recolhida.
+
+Depois:
+
+- [ ] Valor previsto para uma data, contando parcelas e repetições futuras.
+- [ ] Categorias, com total por categoria no resumo do mês.
+- [ ] Exportar os dados (CSV ou JSON), se o app permitir salvar arquivos.
+- [ ] Desfazer uma exclusão.
+- [ ] Trocar "Adicionar" e "Remover" por "Entrada" e "Saída" no formulário.
+- [ ] Pesquisar por descrição.
 
 ---
 
-## 1.1.0 — 2026-12-31 · Parcelamento
+## 1.1.0 — 2026-12-31 · Parcelamento e repetição mensal
 
 **Solicitação**: ao criar uma transação, poder parcelar em até 24 vezes. O valor
 é dividido e cada parcela vira uma transação, mostrando o valor total e o da
 parcela. Sem data, a primeira é hoje e as seguintes, um mês depois da anterior.
+Depois: transações com data futura só mudam o valor atual quando a data chega, e
+dá para excluir todas as parcelas de uma vez.
+Por fim: valores que se repetem todo mês, como um salário, somados ou subtraídos
+quando a data chega. E o histórico em ordem de data.
 
 **Decisões**
-- Vale para entradas e saídas. Sem parcelar, nada muda: a data continua opcional.
+- Vale para entradas e saídas.
 - Se a divisão não for exata, a sobra de centavos vai para a 1ª parcela:
   R$ 100,00 em 3x = 33,34 + 33,33 + 33,33.
 - O mês seguinte é contado da data da 1ª parcela. Se o dia não existir no mês,
   usa o último: 31/01, 28/02, 31/03.
-- Todas as parcelas entram no valor atual ao registrar, como já acontecia com
-  transações de data futura.
-- As parcelas são gravadas juntas, mas excluídas uma por uma.
-- O campo `parcela` é opcional nos dados salvos, então os da 1.0.0 continuam
-  valendo.
+- O histórico segue a data, da mais recente para a mais antiga, e não mais a ordem
+  de registro. No mesmo dia, a última registrada vem primeiro. As repetições
+  mensais seguem a próxima data, da mais próxima para a mais distante.
+- Transação sem data passa a ser salva com a data de hoje, para ter lugar na
+  ordem. As salvas sem data na 1.0.0 continuam assim e ficam no fim.
+- Datas futuras não contam no valor atual até o dia chegar, com ou sem parcelas.
+  Isso muda também as transações futuras registradas na 1.0.0. No histórico,
+  elas aparecem como "Futura, ainda não conta".
+- Ao excluir uma parcela, o diálogo oferece "Só esta parcela" ou todas as que
+  restam da compra, inclusive as de datas passadas.
+- As parcelas de uma compra são reconhecidas pelos ids seguidos, sem campo novo.
+- "Todo mês" cria uma recorrência, sem data para acabar. Quando a data chega, ela
+  vira uma transação comum. O lançamento acontece com o app aberto; ao abrir
+  depois de um tempo, lança os meses que faltaram, cada um na sua data.
+- Uma data inicial no passado lança os meses já vencidos (o formulário avisa
+  quantos), com limite de 5 anos.
+- Excluir uma transação mensal afeta só aquele mês. Parar a repetição, no topo do
+  histórico, mantém o que já foi lançado.
+- Parcelar e repetir ficam no mesmo campo, "Repetição", porque um exclui o outro.
+- Os campos `parcela`, `mensal` e `recorrencias` são opcionais nos dados
+  salvos, então os da 1.0.0 continuam valendo.
 
 **Alterações**: `src/livro.ts`, `src/comum.ts`, `src/CardFinancas.tsx`,
-`src/Historico.tsx`, `test/financas.test.ts`, `README.md` e `dist/`.
+`src/Historico.tsx`, `src/financas.css`, `test/financas.test.ts`, `README.md` e
+`dist/`.
 
 ---
 
