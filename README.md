@@ -1,0 +1,55 @@
+# Controle financeiro — extensão do Auctoritas
+
+Card na tela principal com o **valor atual**, formulário para registrar
+**entradas e saídas** e **histórico** de transações.
+
+## Instalar
+
+No app Auctoritas **0.5.0 ou mais novo**: **Configurações → Extensões → Catálogo
+oficial → Ver → Controle financeiro → Instalar**. O app confere o SHA-256 dos
+arquivos antes de instalar.
+
+## O que faz
+
+- Defina um **valor inicial**. Para mudar depois, toque nele e aperte Enter: as
+  transações continuam e o valor atual é recalculado.
+- **Nova**: adicione ou remova um valor, com data e descrição opcionais.
+- **Histórico**: abre ao lado da lista em telas largas e em tela cheia nas
+  estreitas. Cada transação pode ser excluída, com confirmação.
+- Os dados ficam só no aparelho, por usuário. Moeda: real (R$).
+
+## Desenvolvimento
+
+Requer Node 24+.
+
+```bash
+npm install
+npm test
+npm run dev   # mostra a URL do manifest.json para instalar no app
+```
+
+No app: **Configurações → Extensões → Desenvolvedor**, cole a URL mostrada,
+toque em **Instalar da URL** e, a cada mudança, em **Recarregar**.
+
+### Estrutura
+
+| Caminho | Conteúdo |
+|---|---|
+| `extension.json` | manifesto (id, nome, versão, apiVersion) |
+| `src/livro.ts` | dados, cálculo do valor atual e leitura de valores digitados |
+| `src/CardFinancas.tsx`, `src/Historico.tsx` | card da tela principal e painel do histórico |
+| `test/` | testes com `sdk/testing.ts` (sem precisar do app) |
+| `sdk/` | cópia do SDK do app. **Não editar** |
+| `dist/` | build publicado. É commitado, porque o catálogo aponta para ele |
+
+### Publicar uma versão
+
+1. Numa branch `feature/...` ou `fix/...`, suba a versão em `extension.json`
+   e `package.json`, rode `npm run build` e commite o código e o `dist/`.
+2. Abra o PR. Depois do merge, rode `npm run release-info` na `main`.
+3. Abra um PR em
+   [auctoritas-extensions](https://github.com/bryanbgk/auctoritas-extensions)
+   com o bloco impresso.
+
+Guia completo de extensões: `docs/EXTENSOES.md` no
+[repositório do app](https://github.com/bryanbgk/auctoritas).
