@@ -1,0 +1,11 @@
+{
+  "id": "financas",
+  "name": "Controle financeiro",
+  "version": "1.0.0",
+  "description": "Card na tela principal com o valor atual, entradas, saídas e histórico de transações.",
+  "author": "BrittosMonteiro",
+  "apiVersion": 1,
+  "repository": "https://github.com/BrittosMonteiro/auctoritas-ext-financial-control",
+  "main": "extension.js",
+  "style": "extension.css"
+}

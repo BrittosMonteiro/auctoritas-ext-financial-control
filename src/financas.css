@@ -1,0 +1,40 @@
+.ext-financas-form { display: grid; gap: 0.7rem; }
+.ext-financas-resumo { display: flex; align-items: center; gap: 0.4rem; }
+.ext-financas-saldo { flex: 1; min-width: 0; display: grid; gap: 0.1rem; justify-items: start; }
+.ext-financas-saldo > strong { font-size: 1.35rem; line-height: 1.2; overflow-wrap: anywhere; }
+.ext-financas-inicial {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 0;
+  background: transparent;
+  padding: 0.1rem 0;
+  font-size: 0.8rem;
+  text-align: left;
+}
+.ext-financas-inicial::after { content: ''; position: absolute; inset: -4px -8px -16px; } /* área de toque maior */
+.ext-financas-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.ext-financas-lista li { display: flex; align-items: center; gap: 0.5rem; min-height: 48px; padding: 0.2rem 0.2rem 0.2rem 0.75rem; background: var(--surface-2); border-radius: 12px; }
+.ext-financas-info { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.ext-financas-lista strong { white-space: nowrap; }
+.ext-financas-positivo { color: var(--ok); }
+.ext-financas-negativo { color: var(--danger); }
+.ext-financas-dialogo {
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.ext-financas-dialogo::backdrop { background: rgb(0 0 0 / 50%); }
+.ext-financas-dialogo > div { display: grid; gap: 0.6rem; padding: 1.1rem; }
+.ext-financas-dialogo p { margin: 0; overflow-wrap: anywhere; }
+.ext-financas-dialogo-acoes { display: flex; justify-content: flex-end; gap: 0.4rem; margin-top: 0.4rem; }
