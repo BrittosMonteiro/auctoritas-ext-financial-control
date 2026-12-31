@@ -32,8 +32,20 @@ arquivos antes de instalar.
 
 Requer Node 24+.
 
+### Sem o app (playground)
+
 ```bash
 npm install
+npm run playground   # abre em http://localhost:5175
+```
+
+Roda só a extensão, numa página que imita a tela principal. As mudanças aparecem
+ao salvar, e os dados ficam separados dos do app. Serve para desenvolver; antes
+de publicar, teste também dentro do app.
+
+### Dentro do app
+
+```bash
 npm test
 npm run dev   # mostra a URL do manifest.json para instalar no app
 ```
@@ -49,6 +61,7 @@ toque em **Instalar da URL** e, a cada mudança, em **Recarregar**.
 | `src/livro.ts` | dados, cálculo do valor atual e leitura de valores digitados |
 | `src/CardFinancas.tsx`, `src/Historico.tsx` | card da tela principal e painel do histórico |
 | `test/` | testes com `sdk/testing.ts` (sem precisar do app) |
+| `playground/` | página para rodar a extensão sem o app. `app.css` é cópia de `src/styles/app.css` do app; copie de novo se o visual do app mudar |
 | `sdk/` | cópia do SDK do app. **Não editar** |
 | `dist/` | build publicado. É commitado, porque o catálogo aponta para ele |
 

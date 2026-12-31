@@ -68,6 +68,24 @@ quando a data chega. E o histórico em ordem de data.
 
 ---
 
+## Desenvolvimento — 2026-12-31 · Playground para rodar sem o app
+
+**Solicitação**: rodar a extensão separada do app, para criar funções novas antes
+de levá-las para ele.
+
+**Decisões**
+- `npm run playground` abre uma página que imita a tela principal, com o card e o
+  painel, usando o `sdk/testing.ts` no lugar do app.
+- Os dados ficam no `localStorage` da página, separados dos do app.
+- `playground/app.css` é uma cópia do CSS do app, para funcionar sem o outro
+  repositório.
+- Nada disso vai para o `dist/`, então a versão da extensão não muda.
+
+**Alterações**: `playground/`, `package.json`, `tsconfig.json`, `README.md` e
+`CLAUDE.md`.
+
+---
+
 ## 1.0.0 — 2026-12-30 · Primeira versão como extensão externa
 
 **Contexto**: nasceu dentro do app, no PR #4 do repositório `auctoritas`, nunca

@@ -15,5 +15,5 @@
     "types": ["vite/client", "node"],
     "paths": { "auctoritas": ["./sdk/auctoritas.ts"] }
   },
-  "include": ["src", "test", "sdk", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "test", "sdk", "playground", "vite.config.ts", "vitest.config.ts"]
 }
