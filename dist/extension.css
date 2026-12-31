@@ -23,6 +23,29 @@
 }
 .ext-financas-lista li { display: flex; align-items: center; gap: 0.5rem; min-height: 48px; padding: 0.2rem 0.2rem 0.2rem 0.75rem; background: var(--surface-2); border-radius: 12px; }
 .ext-financas-titulo { margin: 0.6rem 0 0.4rem; font-size: 0.9rem; }
+.ext-financas-linha {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+.ext-financas-mes { padding: 0.5rem 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 12px; }
+.ext-financas-mes-topo { display: flex; align-items: center; justify-content: space-between; }
+.ext-financas-mes-topo h3 { font-size: 0.95rem; }
+.ext-financas-mes-topo .icon-btn:disabled { opacity: 0.3; cursor: default; }
+.ext-financas-mes dl { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.3rem 0 0; }
+.ext-financas-mes dl > div { flex: 1 1 90px; text-align: center; }
+.ext-financas-mes dt { font-size: 0.8rem; color: var(--muted); }
+.ext-financas-mes dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.ext-financas-futuras > summary { padding: 0.7rem 0; font-size: 0.9rem; font-weight: 650; cursor: pointer; }
+.ext-financas-futuras small { font-weight: 400; }
 .ext-financas-info { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
 .ext-financas-lista strong { white-space: nowrap; }
 .ext-financas-positivo { color: var(--ok); }

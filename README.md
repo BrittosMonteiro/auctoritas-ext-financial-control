@@ -22,10 +22,15 @@ arquivos antes de instalar.
   histórico.
 - **Datas futuras**: a transação aparece no histórico, mas só muda o valor atual
   quando a data chega.
-- **Histórico**: em ordem de data, da mais recente para a mais antiga. Abre
-  ao lado da lista em telas largas e em tela cheia nas estreitas. Cada transação
-  pode ser excluída, com confirmação. Nas parceladas, dá para excluir só uma
-  parcela ou todas.
+- **Resumo do mês**: entradas, saídas e resultado, com setas para ver os meses
+  anteriores.
+- **Histórico**: agrupado por mês, do mais recente para o mais antigo, com as
+  transações futuras numa seção recolhida. Abre ao lado da lista em telas largas
+  e em tela cheia nas estreitas.
+- **Editar**: toque numa transação ou repetição. Numa repetição, a mudança vale da
+  próxima data em diante.
+- **Excluir**: com confirmação. Nas parceladas, dá para excluir só uma parcela ou
+  todas.
 - Os dados ficam só no aparelho, por usuário. Moeda: real (R$).
 
 ## Desenvolvimento
@@ -60,6 +65,7 @@ toque em **Instalar da URL** e, a cada mudança, em **Recarregar**.
 | `extension.json` | manifesto (id, nome, versão, apiVersion) |
 | `src/livro.ts` | dados, cálculo do valor atual e leitura de valores digitados |
 | `src/CardFinancas.tsx`, `src/Historico.tsx` | card da tela principal e painel do histórico |
+| `src/Formulario.tsx`, `src/Dialogo.tsx`, `src/ResumoDoMes.tsx` | campos de criar e editar, diálogos e resumo do mês |
 | `test/` | testes com `sdk/testing.ts` (sem precisar do app) |
 | `playground/` | página para rodar a extensão sem o app. `app.css` é cópia de `src/styles/app.css` do app; copie de novo se o visual do app mudar |
 | `sdk/` | cópia do SDK do app. **Não editar** |

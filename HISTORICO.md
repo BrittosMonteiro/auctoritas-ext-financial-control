@@ -5,22 +5,37 @@ fica no topo. **Toda alteração ganha uma entrada aqui, no mesmo PR.**
 
 ## Pendências e ideias
 
-Sugestões para a 1.2.0:
-
-- [ ] Editar transações (hoje só dá para excluir).
-- [ ] Editar uma repetição mensal, como um aumento de salário, valendo só a partir
-  do mês seguinte (hoje é parar e criar outra).
-- [ ] Resumo do mês: entradas, saídas e resultado, com troca de mês.
-- [ ] Histórico agrupado por mês, com as futuras numa seção recolhida.
-
-Depois:
-
 - [ ] Valor previsto para uma data, contando parcelas e repetições futuras.
 - [ ] Categorias, com total por categoria no resumo do mês.
 - [ ] Exportar os dados (CSV ou JSON), se o app permitir salvar arquivos.
 - [ ] Desfazer uma exclusão.
 - [ ] Trocar "Adicionar" e "Remover" por "Entrada" e "Saída" no formulário.
 - [ ] Pesquisar por descrição.
+
+---
+
+## 1.2.0 — 2026-12-31 · Edição, resumo do mês e histórico por mês
+
+**Solicitação**: fazer as sugestões anotadas para a 1.2.0: editar transações e
+repetições, ver o resumo do mês e agrupar o histórico por mês.
+
+**Decisões**
+- Tocar numa linha do histórico abre a edição num diálogo. Tocar fora dele não
+  fecha, para não perder o que foi digitado.
+- Numa parcela, valor e data mudam só nela, e o total da compra acompanha. Tipo e
+  descrição mudam em todas.
+- Editar uma repetição vale da próxima data em diante; o que já foi lançado não
+  muda. A nova data não pode estar no passado, para não lançar meses repetidos.
+- Editar uma transação mensal muda só aquele mês.
+- O resumo conta só o que já entrou no valor atual, e vai do primeiro mês com
+  transações até o atual. Transações sem data ficam de fora.
+- As futuras ficam numa seção recolhida, no topo do histórico.
+- O formato dos dados salvos não mudou.
+
+**Alterações**: `src/Formulario.tsx`, `src/Dialogo.tsx` e `src/ResumoDoMes.tsx`
+(novos), `src/livro.ts`, `src/comum.ts`, `src/CardFinancas.tsx`,
+`src/Historico.tsx`, `src/financas.css`, `test/financas.test.ts`, `README.md` e
+`dist/`.
 
 ---
 

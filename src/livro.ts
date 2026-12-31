@@ -140,6 +140,30 @@ export const ehFutura = (t: Transacao, dia: string) => t.data != null && t.data 
 export const porData = (transacoes: Transacao[]): Transacao[] =>
   [...transacoes].sort((a, b) => (b.data ?? '').localeCompare(a.data ?? '') || b.id - a.id);
 
+/** 'YYYY-MM-DD' → 'YYYY-MM'. */
+export const mesDe = (data: string) => data.slice(0, 7);
+
+/** Total do mês ('YYYY-MM'), só com o que já conta no valor atual. */
+export function resumoDoMes(transacoes: Transacao[], mes: string, dia: string): { entradas: number; saidas: number } {
+  const doMes = transacoes.filter((t) => t.data && mesDe(t.data) === mes && !ehFutura(t, dia));
+  const somar = (tipo: TipoTransacao) => doMes.reduce((total, t) => total + (t.tipo === tipo ? t.centavos : 0), 0);
+  return { entradas: somar('entrada'), saidas: somar('saida') };
+}
+
+/** Separa as futuras e agrupa o resto por mês, tudo na ordem de `porData`. */
+export function agruparHistorico(transacoes: Transacao[], dia: string) {
+  const futuras: Transacao[] = [];
+  const semData: Transacao[] = [];
+  const meses: { mes: string; itens: Transacao[] }[] = [];
+  for (const t of porData(transacoes)) {
+    if (!t.data) semData.push(t);
+    else if (ehFutura(t, dia)) futuras.push(t);
+    else if (meses.at(-1)?.mes === mesDe(t.data)) meses.at(-1)!.itens.push(t);
+    else meses.push({ mes: mesDe(t.data), itens: [t] });
+  }
+  return { futuras, meses, semData };
+}
+
 /** Valor na data `dia` ('YYYY-MM-DD'). Transações sem data sempre contam. */
 export function saldoAtual({ valorInicial, transacoes }: DadosFinancas, dia: string): number {
   return transacoes.filter((t) => !ehFutura(t, dia)).reduce(
@@ -211,9 +235,44 @@ export class Livro {
     return this.alterar((d) => lancarVencidas(d, dia));
   }
 
+  /**
+   * Muda a repetição daqui para a frente; o que já foi lançado fica como está.
+   * `data` é a nova próxima data, ou null para manter a atual.
+   */
+  editarRecorrencia(id: number, { data, ...resto }: NovaTransacao, dia: string): Promise<void> {
+    return this.alterar((d) => {
+      const agenda = data ? { inicio: data, lancadas: 0 } : {};
+      const recorrencias = d.recorrencias?.map((r) => (r.id === id ? { ...r, ...resto, ...agenda } : r));
+      return lancarVencidas({ ...d, recorrencias }, dia);
+    });
+  }
+
   /** Para de repetir. As transações já lançadas continuam. */
   excluirRecorrencia(id: number): Promise<void> {
     return this.alterar((d) => ({ ...d, recorrencias: d.recorrencias?.filter((r) => r.id !== id) }));
+  }
+
+  /**
+   * Numa parcela, valor e data mudam só nela, e o total da compra acompanha;
+   * tipo e descrição mudam em todas. Apagar a data equivale a hoje, menos nas
+   * transações antigas que já não tinham.
+   */
+  editar(id: number, nova: NovaTransacao): Promise<void> {
+    return this.alterar((d) => {
+      const alvo = d.transacoes.find((t) => t.id === id);
+      if (!alvo) return d;
+      const compra = new Set(parcelasDaCompra(d.transacoes, alvo));
+      const { tipo, descricao, centavos } = nova;
+      const data = nova.data ?? (alvo.data === null ? null : hoje());
+      return {
+        ...d,
+        transacoes: d.transacoes.map((t) => {
+          if (!compra.has(t)) return t;
+          const parcela = t.parcela && { ...t.parcela, centavosTotal: t.parcela.centavosTotal + centavos - alvo.centavos };
+          return { ...t, tipo, descricao, ...(parcela && { parcela }), ...(t === alvo && { centavos, data }) };
+        }),
+      };
+    });
   }
 
   excluir(id: number): Promise<void> {

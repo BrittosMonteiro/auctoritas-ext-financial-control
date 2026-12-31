@@ -180,6 +180,28 @@ function createLucideIcon(iconDataOrName, iconNode = [], aliases = []) {
 	if (iconData.name) Component.displayName = toPascalCase(iconData.name);
 	return Component;
 }
+// node_modules/lucide-react/dist/esm/icons/chevron-left.mjs
+var __iconData$5 = {
+	name: "chevron-left",
+	size: 24,
+	node: [["path", {
+		d: "m15 18-6-6 6-6",
+		key: "1wnfg3"
+	}]]
+};
+__iconData$5.node;
+var ChevronLeft = createLucideIcon(__iconData$5);
+// node_modules/lucide-react/dist/esm/icons/chevron-right.mjs
+var __iconData$4 = {
+	name: "chevron-right",
+	size: 24,
+	node: [["path", {
+		d: "m9 18 6-6-6-6",
+		key: "mthhwq"
+	}]]
+};
+__iconData$4.node;
+var ChevronRight = createLucideIcon(__iconData$4);
 // node_modules/lucide-react/dist/esm/icons/pencil.mjs
 var __iconData$3 = {
 	name: "pencil",
@@ -359,6 +381,35 @@ function lancarVencidas(d, dia) {
 var ehFutura = (t, dia) => t.data != null && t.data > dia;
 /** Da data mais recente para a mais antiga; no mesmo dia, a última registrada primeiro. Sem data, no fim. */
 var porData = (transacoes) => [...transacoes].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? "") || b.id - a.id);
+/** 'YYYY-MM-DD' → 'YYYY-MM'. */
+var mesDe = (data) => data.slice(0, 7);
+/** Total do mês ('YYYY-MM'), só com o que já conta no valor atual. */
+function resumoDoMes(transacoes, mes, dia) {
+	const doMes = transacoes.filter((t) => t.data && mesDe(t.data) === mes && !ehFutura(t, dia));
+	const somar = (tipo) => doMes.reduce((total, t) => total + (t.tipo === tipo ? t.centavos : 0), 0);
+	return {
+		entradas: somar("entrada"),
+		saidas: somar("saida")
+	};
+}
+/** Separa as futuras e agrupa o resto por mês, tudo na ordem de `porData`. */
+function agruparHistorico(transacoes, dia) {
+	const futuras = [];
+	const semData = [];
+	const meses = [];
+	for (const t of porData(transacoes)) if (!t.data) semData.push(t);
+	else if (ehFutura(t, dia)) futuras.push(t);
+	else if (meses.at(-1)?.mes === mesDe(t.data)) meses.at(-1).itens.push(t);
+	else meses.push({
+		mes: mesDe(t.data),
+		itens: [t]
+	});
+	return {
+		futuras,
+		meses,
+		semData
+	};
+}
 /** Valor na data `dia` ('YYYY-MM-DD'). Transações sem data sempre contam. */
 function saldoAtual({ valorInicial, transacoes }, dia) {
 	return transacoes.filter((t) => !ehFutura(t, dia)).reduce((total, t) => total + (t.tipo === "entrada" ? t.centavos : -t.centavos), valorInicial ?? 0);
@@ -435,12 +486,67 @@ var Livro = class Livro {
 	lancarRecorrencias(dia) {
 		return this.alterar((d) => lancarVencidas(d, dia));
 	}
+	/**
+	* Muda a repetição daqui para a frente; o que já foi lançado fica como está.
+	* `data` é a nova próxima data, ou null para manter a atual.
+	*/
+	editarRecorrencia(id, { data, ...resto }, dia) {
+		return this.alterar((d) => {
+			const agenda = data ? {
+				inicio: data,
+				lancadas: 0
+			} : {};
+			const recorrencias = d.recorrencias?.map((r) => r.id === id ? {
+				...r,
+				...resto,
+				...agenda
+			} : r);
+			return lancarVencidas({
+				...d,
+				recorrencias
+			}, dia);
+		});
+	}
 	/** Para de repetir. As transações já lançadas continuam. */
 	excluirRecorrencia(id) {
 		return this.alterar((d) => ({
 			...d,
 			recorrencias: d.recorrencias?.filter((r) => r.id !== id)
 		}));
+	}
+	/**
+	* Numa parcela, valor e data mudam só nela, e o total da compra acompanha;
+	* tipo e descrição mudam em todas. Apagar a data equivale a hoje, menos nas
+	* transações antigas que já não tinham.
+	*/
+	editar(id, nova) {
+		return this.alterar((d) => {
+			const alvo = d.transacoes.find((t) => t.id === id);
+			if (!alvo) return d;
+			const compra = new Set(parcelasDaCompra(d.transacoes, alvo));
+			const { tipo, descricao, centavos } = nova;
+			const data = nova.data ?? (alvo.data === null ? null : hoje());
+			return {
+				...d,
+				transacoes: d.transacoes.map((t) => {
+					if (!compra.has(t)) return t;
+					const parcela = t.parcela && {
+						...t.parcela,
+						centavosTotal: t.parcela.centavosTotal + centavos - alvo.centavos
+					};
+					return {
+						...t,
+						tipo,
+						descricao,
+						...parcela && { parcela },
+						...t === alvo && {
+							centavos,
+							data
+						}
+					};
+				})
+			};
+		});
 	}
 	excluir(id) {
 		return this.alterar((d) => ({
@@ -480,6 +586,17 @@ var moeda = new Intl.NumberFormat("pt-BR", {
 var formatar = (centavos) => moeda.format(centavos / 100);
 var nomeDa = (t) => t.descricao ?? (t.tipo === "entrada" ? "Entrada" : "Saída");
 var detalheParcela = ({ parcela: p }) => p && `Parcela ${p.numero}/${p.de} · Total ${formatar(p.centavosTotal)}`;
+/** Centavos no formato aceito pelos campos de valor: 123456 → '1234,56'. */
+var paraCampo = (centavos) => (centavos / 100).toFixed(2).replace(".", ",");
+var mesPorExtenso = new Intl.DateTimeFormat("pt-BR", {
+	month: "long",
+	year: "numeric"
+});
+/** '2027-01' → 'Janeiro de 2027'. */
+var nomeDoMes = (mes) => {
+	const nome = mesPorExtenso.format(/* @__PURE__ */ new Date(`${mes}-01T12:00`));
+	return nome[0].toUpperCase() + nome.slice(1);
+};
 var formatarData = (data) => data.split("-").reverse().join("/");
 /** Evita envio duplicado e mostra uma mensagem se a gravação falhar. */
 function useEnvio() {
@@ -531,6 +648,110 @@ var shared = globalThis.__AUCTORITAS__;
 if (!shared) throw new Error("Auctoritas: runtime JSX compartilhado não encontrado. A extensão precisa rodar dentro do app.");
 var { jsx, jsxs, Fragment } = shared.jsxRuntime;
 shared.jsxRuntime.jsx;
+// src/Formulario.tsx
+/** Campos comuns a criar e editar transações e repetições. */
+function useCampos(inicial) {
+	const [tipo, setTipo] = useState(inicial?.tipo ?? "entrada");
+	const [valor, setValor] = useState(inicial ? paraCampo(inicial.centavos) : "");
+	const [data, setData] = useState(inicial?.data ?? "");
+	const [descricao, setDescricao] = useState(inicial?.descricao ?? "");
+	return {
+		tipo,
+		setTipo,
+		valor,
+		setValor,
+		data,
+		setData,
+		descricao,
+		setDescricao,
+		centavos: lerValor(valor)
+	};
+}
+function Formulario({ rotulo, campos: c, rotuloValor = "Valor (R$)", rotuloData = "Data (opcional)", textoSalvar, children, validar, salvar, onFechar }) {
+	const { erro, setErro, salvando, enviar } = useEnvio();
+	const submit = (e) => {
+		e.preventDefault();
+		if (!c.centavos) return setErro("Informe um valor maior que zero, como 25,90.");
+		const transacao = {
+			tipo: c.tipo,
+			centavos: c.centavos,
+			data: c.data || null,
+			descricao: c.descricao.trim() || null
+		};
+		const problema = validar?.(transacao);
+		if (problema) return setErro(problema);
+		enviar(async () => {
+			await salvar(transacao);
+			onFechar();
+		});
+	};
+	return /* @__PURE__ */ jsxs("form", {
+		className: "ext-financas-form",
+		"aria-label": rotulo,
+		onSubmit: submit,
+		children: [
+			/* @__PURE__ */ jsx("div", {
+				className: "segmented",
+				role: "radiogroup",
+				"aria-label": "Tipo de transação",
+				children: ["entrada", "saida"].map((t) => /* @__PURE__ */ jsx("button", {
+					type: "button",
+					role: "radio",
+					"aria-checked": c.tipo === t,
+					className: c.tipo === t ? "active" : "",
+					onClick: () => c.setTipo(t),
+					children: t === "entrada" ? "Adicionar" : "Remover"
+				}, t))
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "due-row",
+				children: [/* @__PURE__ */ jsxs("label", {
+					className: "field",
+					children: [/* @__PURE__ */ jsx("span", { children: rotuloValor }), /* @__PURE__ */ jsx("input", {
+						inputMode: "decimal",
+						placeholder: "0,00",
+						value: c.valor,
+						onChange: (e) => c.setValor(e.target.value)
+					})]
+				}), /* @__PURE__ */ jsxs("label", {
+					className: "field",
+					children: [/* @__PURE__ */ jsx("span", { children: rotuloData }), /* @__PURE__ */ jsx("input", {
+						type: "date",
+						value: c.data,
+						onChange: (e) => c.setData(e.target.value)
+					})]
+				})]
+			}),
+			children,
+			/* @__PURE__ */ jsxs("label", {
+				className: "field",
+				children: [/* @__PURE__ */ jsx("span", { children: "Descrição (opcional)" }), /* @__PURE__ */ jsx("input", {
+					maxLength: 200,
+					value: c.descricao,
+					onChange: (e) => c.setDescricao(e.target.value)
+				})]
+			}),
+			erro && /* @__PURE__ */ jsx("p", {
+				className: "error",
+				role: "alert",
+				children: erro
+			}),
+			/* @__PURE__ */ jsxs("div", {
+				className: "ext-actions",
+				children: [/* @__PURE__ */ jsx("button", {
+					className: "btn primary",
+					disabled: salvando,
+					children: textoSalvar
+				}), /* @__PURE__ */ jsx("button", {
+					type: "button",
+					className: "btn ghost",
+					onClick: onFechar,
+					children: "Cancelar"
+				})]
+			})
+		]
+	});
+}
 // src/CardFinancas.tsx
 function FormValorInicial({ livro }) {
 	const [valor, setValor] = useState("");
@@ -575,7 +796,7 @@ function ValorInicial({ livro, centavos }) {
 		"aria-label": `Alterar valor inicial, ${formatar(centavos)}`,
 		onClick: () => {
 			setErro(null);
-			setTexto((centavos / 100).toFixed(2).replace(".", ","));
+			setTexto(paraCampo(centavos));
 		},
 		children: [
 			"Inicial: ",
@@ -634,144 +855,72 @@ function resumoMensal(data, vencidas) {
 	return `${quando} ${vencidas === 1 ? "Lança 1 mês agora." : `Lança ${vencidas} meses agora, desde a data informada.`}`;
 }
 function FormTransacao({ livro, onFechar }) {
-	const [tipo, setTipo] = useState("entrada");
-	const [valor, setValor] = useState("");
-	const [data, setData] = useState("");
-	const [descricao, setDescricao] = useState("");
+	const campos = useCampos();
+	const { data, centavos } = campos;
 	const [repeticao, setRepeticao] = useState("1");
 	const mensal = repeticao === "mensal";
 	const parcelas = mensal ? 1 : Number(repeticao);
-	const { erro, setErro, salvando, enviar } = useEnvio();
 	const vencidas = mensal ? datasVencidas({
 		inicio: data || hoje(),
 		lancadas: 0
 	}, hoje()).length : 0;
-	const submit = (e) => {
-		e.preventDefault();
-		const centavos = lerValor(valor);
-		if (!centavos) return setErro("Informe um valor maior que zero, como 25,90.");
-		if (centavos < parcelas) return setErro("Cada parcela precisa ter pelo menos R$ 0,01.");
-		if (mensal && vencidas > MESES_PASSADOS_MAX) return setErro("Escolha uma data dos últimos 5 anos.");
-		enviar(async () => {
-			const nova = {
-				tipo,
-				centavos,
-				data: data || null,
-				descricao: descricao.trim() || null
-			};
-			await (mensal ? livro.registrarMensal(nova) : livro.registrar(nova, parcelas));
-			onFechar();
-		});
-	};
-	const total = lerValor(valor);
-	return /* @__PURE__ */ jsxs("form", {
-		className: "ext-financas-form",
-		"aria-label": "Nova transação",
-		onSubmit: submit,
-		children: [
-			/* @__PURE__ */ jsx("div", {
-				className: "segmented",
-				role: "radiogroup",
-				"aria-label": "Tipo de transação",
-				children: ["entrada", "saida"].map((t) => /* @__PURE__ */ jsx("button", {
-					type: "button",
-					role: "radio",
-					"aria-checked": tipo === t,
-					className: tipo === t ? "active" : "",
-					onClick: () => setTipo(t),
-					children: t === "entrada" ? "Adicionar" : "Remover"
-				}, t))
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "due-row",
-				children: [/* @__PURE__ */ jsxs("label", {
-					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: parcelas > 1 ? "Valor total (R$)" : "Valor (R$)" }), /* @__PURE__ */ jsx("input", {
-						inputMode: "decimal",
-						placeholder: "0,00",
-						value: valor,
-						onChange: (e) => setValor(e.target.value)
-					})]
-				}), /* @__PURE__ */ jsxs("label", {
-					className: "field",
-					children: [/* @__PURE__ */ jsx("span", { children: mensal ? "Começa em (opcional)" : parcelas > 1 ? "Primeira parcela em (opcional)" : "Data (opcional)" }), /* @__PURE__ */ jsx("input", {
-						type: "date",
-						value: data,
-						onChange: (e) => setData(e.target.value)
-					})]
-				})]
-			}),
-			/* @__PURE__ */ jsxs("label", {
-				className: "field",
-				children: [
-					/* @__PURE__ */ jsx("span", { children: "Repetição" }),
-					/* @__PURE__ */ jsxs("select", {
-						value: repeticao,
-						onChange: (e) => setRepeticao(e.target.value),
-						children: [
-							/* @__PURE__ */ jsx("option", {
-								value: "1",
-								children: "Uma vez"
-							}),
-							/* @__PURE__ */ jsx("option", {
-								value: "mensal",
-								children: "Todo mês"
-							}),
-							/* @__PURE__ */ jsx("optgroup", {
-								label: "Parcelar",
-								children: Array.from({ length: 23 }, (_, i) => i + 2).map((n) => /* @__PURE__ */ jsxs("option", {
-									value: n,
-									children: [
-										"Em ",
-										n,
-										"x"
-									]
-								}, n))
-							})
-						]
-					}),
-					mensal && /* @__PURE__ */ jsx("small", {
-						className: "muted",
-						children: resumoMensal(data, vencidas)
-					}),
-					parcelas > 1 && /* @__PURE__ */ jsxs("small", {
-						className: "muted",
-						children: [
-							total != null && total >= parcelas && `${resumoParcelas(total, parcelas)}. `,
-							"Uma por mês",
-							!data && ", a partir de hoje",
-							"."
-						]
-					})
-				]
-			}),
-			/* @__PURE__ */ jsxs("label", {
-				className: "field",
-				children: [/* @__PURE__ */ jsx("span", { children: "Descrição (opcional)" }), /* @__PURE__ */ jsx("input", {
-					maxLength: 200,
-					value: descricao,
-					onChange: (e) => setDescricao(e.target.value)
-				})]
-			}),
-			erro && /* @__PURE__ */ jsx("p", {
-				className: "error",
-				role: "alert",
-				children: erro
-			}),
-			/* @__PURE__ */ jsxs("div", {
-				className: "ext-actions",
-				children: [/* @__PURE__ */ jsx("button", {
-					className: "btn primary",
-					disabled: salvando,
-					children: "Salvar transação"
-				}), /* @__PURE__ */ jsx("button", {
-					type: "button",
-					className: "btn ghost",
-					onClick: onFechar,
-					children: "Cancelar"
-				})]
-			})
-		]
+	return /* @__PURE__ */ jsx(Formulario, {
+		rotulo: "Nova transação",
+		campos,
+		rotuloValor: parcelas > 1 ? "Valor total (R$)" : void 0,
+		rotuloData: mensal ? "Começa em (opcional)" : parcelas > 1 ? "Primeira parcela em (opcional)" : void 0,
+		textoSalvar: "Salvar transação",
+		validar: (nova) => {
+			if (nova.centavos < parcelas) return "Cada parcela precisa ter pelo menos R$ 0,01.";
+			if (mensal && vencidas > MESES_PASSADOS_MAX) return "Escolha uma data dos últimos 5 anos.";
+			return null;
+		},
+		salvar: (nova) => mensal ? livro.registrarMensal(nova) : livro.registrar(nova, parcelas),
+		onFechar,
+		children: /* @__PURE__ */ jsxs("label", {
+			className: "field",
+			children: [
+				/* @__PURE__ */ jsx("span", { children: "Repetição" }),
+				/* @__PURE__ */ jsxs("select", {
+					value: repeticao,
+					onChange: (e) => setRepeticao(e.target.value),
+					children: [
+						/* @__PURE__ */ jsx("option", {
+							value: "1",
+							children: "Uma vez"
+						}),
+						/* @__PURE__ */ jsx("option", {
+							value: "mensal",
+							children: "Todo mês"
+						}),
+						/* @__PURE__ */ jsx("optgroup", {
+							label: "Parcelar",
+							children: Array.from({ length: 23 }, (_, i) => i + 2).map((n) => /* @__PURE__ */ jsxs("option", {
+								value: n,
+								children: [
+									"Em ",
+									n,
+									"x"
+								]
+							}, n))
+						})
+					]
+				}),
+				mensal && /* @__PURE__ */ jsx("small", {
+					className: "muted",
+					children: resumoMensal(data, vencidas)
+				}),
+				parcelas > 1 && /* @__PURE__ */ jsxs("small", {
+					className: "muted",
+					children: [
+						centavos != null && centavos >= parcelas && `${resumoParcelas(centavos, parcelas)}. `,
+						"Uma por mês",
+						!data && ", a partir de hoje",
+						"."
+					]
+				})
+			]
+		})
 	});
 }
 function CardFinancas({ livro, openPanel, panelOpen }) {
@@ -816,24 +965,33 @@ function CardFinancas({ livro, openPanel, panelOpen }) {
 		onFechar: () => setFormAberto(false)
 	})] });
 }
-// src/Historico.tsx
-function Dialogo({ titulo, children, acoes, onFechar }) {
+// src/Dialogo.tsx
+function Dialogo({ titulo, fecharFora = false, onFechar, children }) {
 	const ref = useRef(null);
-	const { erro, salvando, enviar } = useEnvio();
+	const tituloId = useId();
+	const fechar = () => ref.current?.close();
 	useEffect(() => {
 		if (!ref.current?.open) ref.current?.showModal();
 	}, []);
 	return /* @__PURE__ */ jsx("dialog", {
 		ref,
 		className: "ext-financas-dialogo",
-		"aria-labelledby": "ext-financas-dialogo-titulo",
+		"aria-labelledby": tituloId,
 		onClose: onFechar,
-		onClick: (e) => e.target === ref.current && ref.current.close(),
-		children: /* @__PURE__ */ jsxs("div", { children: [
-			/* @__PURE__ */ jsx("h3", {
-				id: "ext-financas-dialogo-titulo",
-				children: titulo
-			}),
+		onClick: (e) => fecharFora && e.target === ref.current && fechar(),
+		children: /* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("h3", {
+			id: tituloId,
+			children: titulo
+		}), children(fechar)] })
+	});
+}
+function DialogoConfirmar({ titulo, children, acoes, onFechar }) {
+	const { erro, salvando, enviar } = useEnvio();
+	return /* @__PURE__ */ jsx(Dialogo, {
+		titulo,
+		fecharFora: true,
+		onFechar,
+		children: (fechar) => /* @__PURE__ */ jsxs(Fragment, { children: [
 			children,
 			erro && /* @__PURE__ */ jsx("p", {
 				className: "error",
@@ -844,14 +1002,14 @@ function Dialogo({ titulo, children, acoes, onFechar }) {
 				className: "ext-financas-dialogo-acoes",
 				children: [/* @__PURE__ */ jsx("button", {
 					className: "btn ghost",
-					onClick: () => ref.current?.close(),
+					onClick: fechar,
 					children: "Cancelar"
 				}), acoes.map(({ texto, executar }) => /* @__PURE__ */ jsx("button", {
 					className: "btn danger-solid",
 					disabled: salvando,
 					onClick: () => enviar(async () => {
 						await executar();
-						onFechar();
+						fechar();
 					}),
 					children: texto
 				}, texto))]
@@ -859,46 +1017,170 @@ function Dialogo({ titulo, children, acoes, onFechar }) {
 		] })
 	});
 }
-function Valor({ tipo, centavos }) {
-	return /* @__PURE__ */ jsxs("strong", {
-		className: tipo === "entrada" ? "ext-financas-positivo" : "ext-financas-negativo",
-		children: [
-			tipo === "entrada" ? "+" : "−",
-			" ",
-			formatar(centavos)
-		]
+// src/ResumoDoMes.tsx
+/** Entradas, saídas e resultado de um mês, do primeiro com transações até o atual. */
+function ResumoDoMes({ transacoes, dia }) {
+	const [escolhido, setEscolhido] = useState(null);
+	const atual = mesDe(dia);
+	const primeiro = transacoes.reduce((menor, t) => t.data && mesDe(t.data) < menor ? mesDe(t.data) : menor, atual);
+	const mes = escolhido && escolhido >= primeiro && escolhido < atual ? escolhido : atual;
+	const { entradas, saidas } = resumoDoMes(transacoes, mes, dia);
+	const resultado = entradas - saidas;
+	const mudar = (meses) => setEscolhido(mesDe(somarMeses(`${mes}-01`, meses)));
+	return /* @__PURE__ */ jsxs("section", {
+		className: "ext-financas-mes",
+		"aria-label": "Resumo do mês",
+		children: [/* @__PURE__ */ jsxs("div", {
+			className: "ext-financas-mes-topo",
+			children: [
+				/* @__PURE__ */ jsx("button", {
+					className: "icon-btn",
+					"aria-label": "Mês anterior",
+					disabled: mes <= primeiro,
+					onClick: () => mudar(-1),
+					children: /* @__PURE__ */ jsx(ChevronLeft, { size: 20 })
+				}),
+				/* @__PURE__ */ jsx("h3", {
+					"aria-live": "polite",
+					children: nomeDoMes(mes)
+				}),
+				/* @__PURE__ */ jsx("button", {
+					className: "icon-btn",
+					"aria-label": "Próximo mês",
+					disabled: mes >= atual,
+					onClick: () => mudar(1),
+					children: /* @__PURE__ */ jsx(ChevronRight, { size: 20 })
+				})
+			]
+		}), /* @__PURE__ */ jsxs("dl", { children: [
+			/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("dt", { children: "Entradas" }), /* @__PURE__ */ jsx("dd", {
+				className: "ext-financas-positivo",
+				children: formatar(entradas)
+			})] }),
+			/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("dt", { children: "Saídas" }), /* @__PURE__ */ jsx("dd", {
+				className: "ext-financas-negativo",
+				children: formatar(saidas)
+			})] }),
+			/* @__PURE__ */ jsxs("div", { children: [/* @__PURE__ */ jsx("dt", { children: "Resultado" }), /* @__PURE__ */ jsx("dd", {
+				className: resultado < 0 ? "ext-financas-negativo" : "",
+				children: formatar(resultado)
+			})] })
+		] })]
 	});
 }
-/** O que se repete todo mês, com a próxima data e a opção de parar. */
-function Recorrencias({ livro, recorrencias }) {
+// src/Historico.tsx
+/** Tocar na linha edita; a lixeira exclui. */
+function Linha({ item, detalhes, complemento = "", verboExcluir, onEditar, onExcluir }) {
+	const nome = `${nomeDa(item)}${complemento}, ${formatar(item.centavos)}`;
+	return /* @__PURE__ */ jsxs("li", { children: [/* @__PURE__ */ jsxs("button", {
+		className: "ext-financas-linha",
+		"aria-label": `Editar ${nome}`,
+		onClick: onEditar,
+		children: [/* @__PURE__ */ jsxs("span", {
+			className: "ext-financas-info",
+			children: [/* @__PURE__ */ jsxs("span", { children: [
+				nomeDa(item),
+				" ",
+				/* @__PURE__ */ jsx(Pencil, {
+					className: "muted",
+					size: 12,
+					"aria-hidden": "true"
+				})
+			] }), detalhes.map((texto) => texto && /* @__PURE__ */ jsx("small", {
+				className: "muted",
+				children: texto
+			}, texto))]
+		}), /* @__PURE__ */ jsxs("strong", {
+			className: item.tipo === "entrada" ? "ext-financas-positivo" : "ext-financas-negativo",
+			children: [
+				item.tipo === "entrada" ? "+" : "−",
+				" ",
+				formatar(item.centavos)
+			]
+		})]
+	}), /* @__PURE__ */ jsx("button", {
+		className: "icon-btn",
+		"aria-label": `${verboExcluir} ${nome}`,
+		onClick: onExcluir,
+		children: /* @__PURE__ */ jsx(Trash, { size: 18 })
+	})] });
+}
+function EditarRecorrencia({ livro, recorrencia: r, dia, onFechar }) {
+	const [proxima] = useState(() => proximaData(r));
+	return /* @__PURE__ */ jsx(Formulario, {
+		rotulo: "Editar repetição",
+		campos: useCampos({
+			...r,
+			data: proxima
+		}),
+		rotuloData: "Próxima data",
+		textoSalvar: "Salvar",
+		validar: ({ data }) => data && data < dia ? "A próxima data não pode estar no passado." : null,
+		salvar: (nova) => livro.editarRecorrencia(r.id, {
+			...nova,
+			data: nova.data === proxima ? null : nova.data
+		}, dia),
+		onFechar,
+		children: /* @__PURE__ */ jsx("p", {
+			className: "muted tiny",
+			children: "Vale a partir da próxima data. O que já foi lançado não muda."
+		})
+	});
+}
+function EditarTransacao({ livro, transacao: t, parcelas, onFechar }) {
+	return /* @__PURE__ */ jsxs(Formulario, {
+		rotulo: "Editar transação",
+		campos: useCampos(t),
+		rotuloData: t.data ? "Data" : void 0,
+		textoSalvar: "Salvar",
+		salvar: (nova) => livro.editar(t.id, nova),
+		onFechar,
+		children: [t.parcela && /* @__PURE__ */ jsxs("p", {
+			className: "muted tiny",
+			children: [
+				detalheParcela(t),
+				". Valor e data mudam só nesta parcela",
+				parcelas > 1 && "; tipo e descrição, em todas",
+				"."
+			]
+		}), t.mensal && /* @__PURE__ */ jsx("p", {
+			className: "muted tiny",
+			children: "Muda só este mês. Para os próximos, edite em \"Todo mês\"."
+		})]
+	});
+}
+/** O que se repete todo mês, com a próxima data. */
+function Recorrencias({ livro, recorrencias, dia }) {
 	const porProxima = [...recorrencias].sort((a, b) => proximaData(a).localeCompare(proximaData(b)));
+	const [editando, setEditando] = useState(null);
 	const [parando, setParando] = useState(null);
-	return /* @__PURE__ */ jsxs(Fragment, { children: [
+	return /* @__PURE__ */ jsxs("section", { children: [
 		/* @__PURE__ */ jsx("h3", {
 			className: "ext-financas-titulo",
 			children: "Todo mês"
 		}),
 		/* @__PURE__ */ jsx("ul", {
 			className: "ext-financas-lista",
-			"aria-label": "Repetições mensais",
-			children: porProxima.map((r) => /* @__PURE__ */ jsxs("li", { children: [
-				/* @__PURE__ */ jsxs("span", {
-					className: "ext-financas-info",
-					children: [/* @__PURE__ */ jsx("span", { children: nomeDa(r) }), /* @__PURE__ */ jsxs("small", {
-						className: "muted",
-						children: ["Próxima: ", formatarData(proximaData(r))]
-					})]
-				}),
-				/* @__PURE__ */ jsx(Valor, { ...r }),
-				/* @__PURE__ */ jsx("button", {
-					className: "icon-btn",
-					"aria-label": `Parar de repetir ${nomeDa(r)}, ${formatar(r.centavos)}`,
-					onClick: () => setParando(r),
-					children: /* @__PURE__ */ jsx(Trash, { size: 18 })
-				})
-			] }, r.id))
+			children: porProxima.map((r) => /* @__PURE__ */ jsx(Linha, {
+				item: r,
+				detalhes: [`Próxima: ${formatarData(proximaData(r))}`],
+				complemento: " todo mês",
+				verboExcluir: "Parar de repetir",
+				onEditar: () => setEditando(r),
+				onExcluir: () => setParando(r)
+			}, r.id))
 		}),
-		parando && /* @__PURE__ */ jsxs(Dialogo, {
+		editando && /* @__PURE__ */ jsx(Dialogo, {
+			titulo: "Editar repetição",
+			onFechar: () => setEditando(null),
+			children: (fechar) => /* @__PURE__ */ jsx(EditarRecorrencia, {
+				livro,
+				recorrencia: editando,
+				dia,
+				onFechar: fechar
+			})
+		}, editando.id),
+		parando && /* @__PURE__ */ jsxs(DialogoConfirmar, {
 			titulo: "Parar de repetir?",
 			onFechar: () => setParando(null),
 			acoes: [{
@@ -921,56 +1203,71 @@ function Historico({ livro }) {
 	const dados = useDados(livro);
 	const dia = useDia(livro);
 	const { transacoes, recorrencias = [] } = dados;
+	const { futuras, meses, semData } = agruparHistorico(transacoes, dia);
+	const [editando, setEditando] = useState(null);
 	const [excluindo, setExcluindo] = useState(null);
-	const parcelas = excluindo ? parcelasDaCompra(transacoes, excluindo).length : 0;
+	const alvo = excluindo ?? editando;
+	const parcelas = alvo ? parcelasDaCompra(transacoes, alvo).length : 0;
+	const lista = (itens) => /* @__PURE__ */ jsx("ul", {
+		className: "ext-financas-lista",
+		children: itens.map((t) => /* @__PURE__ */ jsx(Linha, {
+			item: t,
+			detalhes: [detalheParcela(t), t.data && `${formatarData(t.data)}${t.mensal ? " · Todo mês" : ""}`],
+			complemento: t.parcela && `, parcela ${t.parcela.numero} de ${t.parcela.de}`,
+			verboExcluir: "Excluir",
+			onEditar: () => setEditando(t),
+			onExcluir: () => setExcluindo(t)
+		}, t.id))
+	});
 	return /* @__PURE__ */ jsxs(Fragment, { children: [
 		/* @__PURE__ */ jsxs("p", {
 			className: "muted",
 			children: ["Valor atual: ", formatar(saldoAtual(dados, dia))]
 		}),
-		recorrencias.length > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [/* @__PURE__ */ jsx(Recorrencias, {
+		/* @__PURE__ */ jsx(ResumoDoMes, {
+			transacoes,
+			dia
+		}),
+		recorrencias.length > 0 && /* @__PURE__ */ jsx(Recorrencias, {
 			livro,
-			recorrencias
-		}), /* @__PURE__ */ jsx("h3", {
-			className: "ext-financas-titulo",
-			children: "Transações"
-		})] }),
+			recorrencias,
+			dia
+		}),
 		transacoes.length === 0 && /* @__PURE__ */ jsx("p", {
 			className: "muted tiny",
 			children: "Nenhuma transação ainda."
 		}),
-		/* @__PURE__ */ jsx("ul", {
-			className: "ext-financas-lista",
-			"aria-label": "Histórico de transações",
-			children: porData(transacoes).map((t) => /* @__PURE__ */ jsxs("li", { children: [
-				/* @__PURE__ */ jsxs("span", {
-					className: "ext-financas-info",
-					children: [
-						/* @__PURE__ */ jsx("span", { children: nomeDa(t) }),
-						t.parcela && /* @__PURE__ */ jsx("small", {
-							className: "muted",
-							children: detalheParcela(t)
-						}),
-						t.data && /* @__PURE__ */ jsxs("small", {
-							className: "muted",
-							children: [
-								formatarData(t.data),
-								t.mensal && " · Todo mês",
-								ehFutura(t, dia) && " · Futura, ainda não conta"
-							]
-						})
-					]
-				}),
-				/* @__PURE__ */ jsx(Valor, { ...t }),
-				/* @__PURE__ */ jsx("button", {
-					className: "icon-btn",
-					"aria-label": `Excluir ${nomeDa(t)}${t.parcela ? `, parcela ${t.parcela.numero} de ${t.parcela.de}` : ""}, ${formatar(t.centavos)}`,
-					onClick: () => setExcluindo(t),
-					children: /* @__PURE__ */ jsx(Trash, { size: 18 })
+		futuras.length > 0 && /* @__PURE__ */ jsxs("details", {
+			className: "ext-financas-futuras",
+			children: [/* @__PURE__ */ jsxs("summary", { children: [
+				"Futuras (",
+				futuras.length,
+				") ",
+				/* @__PURE__ */ jsx("small", {
+					className: "muted",
+					children: "ainda não contam no valor atual"
 				})
-			] }, t.id))
+			] }), lista(futuras)]
 		}),
-		excluindo && /* @__PURE__ */ jsxs(Dialogo, {
+		meses.map(({ mes, itens }) => /* @__PURE__ */ jsxs("section", { children: [/* @__PURE__ */ jsx("h3", {
+			className: "ext-financas-titulo",
+			children: nomeDoMes(mes)
+		}), lista(itens)] }, mes)),
+		semData.length > 0 && /* @__PURE__ */ jsxs("section", { children: [/* @__PURE__ */ jsx("h3", {
+			className: "ext-financas-titulo",
+			children: "Sem data"
+		}), lista(semData)] }),
+		editando && /* @__PURE__ */ jsx(Dialogo, {
+			titulo: "Editar transação",
+			onFechar: () => setEditando(null),
+			children: (fechar) => /* @__PURE__ */ jsx(EditarTransacao, {
+				livro,
+				transacao: editando,
+				parcelas,
+				onFechar: fechar
+			})
+		}, `editar-${editando.id}`),
+		excluindo && /* @__PURE__ */ jsxs(DialogoConfirmar, {
 			titulo: "Excluir transação?",
 			onFechar: () => setExcluindo(null),
 			acoes: [{
@@ -1000,13 +1297,13 @@ function Historico({ livro }) {
 					children: "O valor atual será recalculado. Não é possível desfazer."
 				})
 			]
-		}, excluindo.id)
+		}, `excluir-${excluindo.id}`)
 	] });
 }
 var extension_default = {
 	id: "financas",
 	name: "Controle financeiro",
-	version: "1.1.0",
+	version: "1.2.0",
 	description: "Card na tela principal com o valor atual, entradas, saídas e histórico de transações.",
 	author: "BrittosMonteiro",
 	apiVersion: 1,
